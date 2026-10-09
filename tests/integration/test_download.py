@@ -5,6 +5,7 @@ import pytest
 from scimesh.api import Scimesh
 from scimesh.cache import Cache
 from scimesh.download import OpenAccessDownloader
+from scimesh.models import Paper
 from tests.integration.conftest import (
     ATTENTION_PAPER_DOI,
     BERT_PAPER_DOI,
@@ -68,6 +69,30 @@ class TestFetchMany:
 
         assert fetches[0].success is False
         assert fetches[0].error is not None
+
+
+class TestPmlrDownload:
+    async def test_aistats_paper_without_doi_is_found_by_title(self, scimesh):
+        glorot = Paper(
+            title="Understanding the difficulty of training deep feedforward neural networks",
+            authors=(),
+            year=2010,
+            source="openalex",
+        )
+
+        async with scimesh as sm:
+            path = await sm.pdf(glorot)
+
+        assert path is not None, "Download failed"
+        assert path.read_bytes()[:4] == b"%PDF"
+        assert sm.cache.source("pmlr:v9/glorot10a") == "pmlr"
+
+    async def test_volume_hosted_on_github(self, scimesh):
+        async with scimesh as sm:
+            path = await sm.pdf("https://proceedings.mlr.press/v300/pielok26a.html")
+
+        assert path is not None, "Download failed"
+        assert path.read_bytes()[:4] == b"%PDF"
 
 
 class TestDownloadErrorHandling:

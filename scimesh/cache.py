@@ -19,6 +19,7 @@ from types import TracebackType
 from typing import Self
 
 from scimesh.models import Paper
+from scimesh.pmlr import key_from_url
 
 DEFAULT_FAILURE_TTL = timedelta(days=7)
 DEFAULT_RESPONSE_TTL = timedelta(days=1)
@@ -85,22 +86,29 @@ def default_root() -> Path:
 
 
 def normalize_key(identifier: str) -> str:
-    """Canonical cache key for a DOI, arXiv id or provider-specific id.
+    """Canonical cache key for a DOI, arXiv id, PMLR URL or provider-specific id.
 
     DOIs are case-insensitive, so keys are lowercased. arXiv ids collapse onto
-    their DOI form; ids from other providers keep a source prefix.
+    their DOI form; PMLR URLs onto ``pmlr:<volume>/<slug>``; ids from other
+    providers keep a source prefix.
 
     Example:
         >>> normalize_key("https://doi.org/10.1038/Nature14539")
         '10.1038/nature14539'
         >>> normalize_key("1706.03762")
         '10.48550/arxiv.1706.03762'
+        >>> normalize_key("https://proceedings.mlr.press/v9/glorot10a.html")
+        'pmlr:v9/glorot10a'
     """
     value = _DOI_PREFIX.sub("", identifier.strip())
 
     arxiv = _ARXIV.match(value)
     if arxiv:
         return f"10.48550/arxiv.{arxiv.group(1).lower()}"
+
+    pmlr = key_from_url(value)
+    if pmlr:
+        return pmlr
 
     if _DOI.match(value):
         return value.lower()

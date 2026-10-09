@@ -45,16 +45,27 @@ class Downloader(ABC):
         self._host_semaphores = host_semaphores
 
     @abstractmethod
-    async def download(self, doi: str) -> bytes | None:
-        """Download PDF for the given DOI.
+    async def download(self, key: str) -> bytes | None:
+        """Download the PDF of the paper with this cache key.
 
         Args:
-            doi: The DOI of the paper to download.
+            key: Normalized cache key, a DOI or a key like ``pmlr:v9/glorot10a``.
 
         Returns:
-            PDF bytes if found, None otherwise.
+            PDF bytes if found, None otherwise, including for keys this
+            downloader cannot fetch.
         """
         ...
+
+    async def _get(self, url: str, follow_redirects: bool = False) -> httpx.Response:
+        """GET a URL, holding the host's semaphore when limits are configured."""
+        if self._client is None:
+            raise RuntimeError("Downloader must be used as async context manager")
+
+        if self._host_semaphores:
+            async with self._host_semaphores.acquire(url):
+                return await self._client.get(url, follow_redirects=follow_redirects)
+        return await self._client.get(url, follow_redirects=follow_redirects)
 
     async def __aenter__(self) -> Self:
         self._client = httpx.AsyncClient(

@@ -257,20 +257,36 @@ def _extract_arxiv_doi_from_url(url: str | None) -> str | None:
     return f"10.48550/arXiv.{match.group(1)}" if match else None
 
 
-def _parse_ids_from_stdin() -> list[str]:
-    """Parse paper ids from JSON piped via stdin ({"papers": [{"doi": ...}]})."""
+def _parse_papers_from_stdin() -> list[str | Paper]:
+    """Parse papers from JSON piped via stdin ({"papers": [{"doi": ...}]}).
+
+    Entries with a title and year stay papers, so they can be found by title
+    when their DOI yields no PDF. The rest become their DOI or arXiv DOI.
+    """
     try:
         data = json.load(sys.stdin)
         papers = data.get("papers", [])
     except (json.JSONDecodeError, AttributeError, TypeError):
         return []
 
-    ids: list[str] = []
+    parsed: list[str | Paper] = []
     for paper in papers:
         doi = paper.get("doi") or _extract_arxiv_doi_from_url(paper.get("url"))
-        if doi:
-            ids.append(doi)
-    return ids
+        if paper.get("title") and paper.get("year"):
+            parsed.append(
+                Paper(
+                    title=paper["title"],
+                    authors=(),
+                    year=paper["year"],
+                    source=paper.get("source", "stdin"),
+                    doi=doi,
+                    url=paper.get("url"),
+                    extras=paper.get("extras") or {},
+                )
+            )
+        elif doi:
+            parsed.append(doi)
+    return parsed
 
 
 def _parse_ids_from_file(filepath: Path) -> list[str]:
@@ -282,27 +298,28 @@ def _parse_ids_from_file(filepath: Path) -> list[str]:
     ]
 
 
-def _collect_ids(paper_id: str | None, from_file: Path | None) -> list[str]:
+def _collect_papers(paper_id: str | None, from_file: Path | None) -> list[str | Paper]:
+    papers: list[str | Paper]
     if from_file is not None:
         if not from_file.exists():
             print(f"Error: File not found: {from_file}", file=sys.stderr)
             sys.exit(1)
-        ids = _parse_ids_from_file(from_file)
+        papers = list(_parse_ids_from_file(from_file))
     elif paper_id is not None:
-        ids = [paper_id]
+        papers = [paper_id]
     elif not sys.stdin.isatty():
-        ids = _parse_ids_from_stdin()
+        papers = _parse_papers_from_stdin()
     else:
-        ids = []
+        papers = []
 
-    if not ids:
+    if not papers:
         print(
             "Error: No papers provided. Use a positional arg, --from file, or pipe JSON.",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    return ids
+    return papers
 
 
 def _output_name(key: str) -> str:
@@ -311,10 +328,12 @@ def _output_name(key: str) -> str:
 
 @app.command(name="download")
 def download(
-    paper_id: Annotated[str | None, cyclopts.Parameter(help="DOI to download")] = None,
+    paper_id: Annotated[
+        str | None, cyclopts.Parameter(help="DOI, arXiv id or PMLR URL to download")
+    ] = None,
     from_file: Annotated[
         Path | None,
-        cyclopts.Parameter(name=["--from", "-f"], help="File with DOIs (one per line)"),
+        cyclopts.Parameter(name=["--from", "-f"], help="File with ids (one per line)"),
     ] = None,
     output: Annotated[
         Path,
@@ -344,17 +363,17 @@ def download(
         cyclopts.Parameter(name="--log-level", help="Log level: debug, info, warning, error"),
     ] = None,
 ) -> None:
-    """Download papers by DOI into a directory, caching each one once."""
+    """Download papers into a directory, caching each one once."""
     _setup_logging(log_level)
-    ids = _collect_ids(paper_id, from_file)
+    papers = _collect_papers(paper_id, from_file)
     output.mkdir(parents=True, exist_ok=True)
 
-    print(f"Downloading {len(ids)} papers to {output}/")
+    print(f"Downloading {len(papers)} papers to {output}/")
 
     async def run() -> tuple[int, int]:
         succeeded = failed = 0
         async with Scimesh([], scihub=scihub, host_concurrency=host_concurrency) as sm:
-            async for fetch in sm.fetch_many(ids, concurrency=concurrency, extract=extract):
+            async for fetch in sm.fetch_many(papers, concurrency=concurrency, extract=extract):
                 if fetch.success:
                     assert fetch.path is not None
                     name = _output_name(fetch.key)
@@ -372,7 +391,7 @@ def download(
 
 @app.command(name="text")
 def text(
-    paper_id: Annotated[str, cyclopts.Parameter(help="DOI or arXiv id")],
+    paper_id: Annotated[str, cyclopts.Parameter(help="DOI, arXiv id or PMLR URL")],
     output: Annotated[
         Path | None,
         cyclopts.Parameter(name=["--output", "-o"], help="Output file path"),

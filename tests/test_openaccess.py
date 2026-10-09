@@ -10,11 +10,13 @@ from scimesh.download.openaccess import OpenAccessDownloader
 class TestOpenAccessDownloaderInit:
     """Tests for OpenAccessDownloader initialization."""
 
-    def test_requires_unpaywall_email_env_var(self, monkeypatch):
-        """Should raise ValueError if UNPAYWALL_EMAIL is not set."""
+    async def test_requires_unpaywall_email_to_start(self, monkeypatch):
+        """Should raise ValueError on start if UNPAYWALL_EMAIL is not set."""
         monkeypatch.delenv("UNPAYWALL_EMAIL", raising=False)
+        downloader = OpenAccessDownloader()
         with pytest.raises(ValueError, match="UNPAYWALL_EMAIL"):
-            OpenAccessDownloader()
+            async with downloader:
+                pass
 
     def test_accepts_unpaywall_email_from_env(self, monkeypatch):
         """Should initialize successfully when UNPAYWALL_EMAIL is set."""
@@ -98,6 +100,23 @@ class TestDownload:
         downloader = OpenAccessDownloader()
         with pytest.raises(RuntimeError, match="must be used as async context manager"):
             await downloader.download("10.1234/test.doi")
+
+    async def test_ignores_keys_that_are_not_dois(self, monkeypatch):
+        """Should return None without any request for a non-DOI key."""
+        monkeypatch.setenv("UNPAYWALL_EMAIL", "test@example.com")
+        requested: list[str] = []
+
+        async with OpenAccessDownloader() as downloader:
+
+            async def mock_get(url, **kwargs):
+                requested.append(url)
+
+            assert downloader._client is not None
+            downloader._client.get = mock_get
+
+            assert await downloader.download("pmlr:v9/glorot10a") is None
+
+        assert requested == []
 
     async def test_downloads_pdf_from_unpaywall(self, monkeypatch):
         """Should download PDF from Unpaywall oa_locations."""

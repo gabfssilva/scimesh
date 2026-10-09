@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlparse
 
+from scimesh.cache import key_to_doi
 from scimesh.download.base import Downloader
 
 if TYPE_CHECKING:
@@ -243,12 +244,16 @@ class PlaywrightDownloader(Downloader):
             logger.debug("  [Playwright] fetch() failed: %s", e)
             return None
 
-    async def download(self, doi: str) -> bytes | None:
+    async def download(self, key: str) -> bytes | None:
         if not self._available:
             return None
 
         if self._client is None or self._browser is None:
             raise RuntimeError("Downloader must be used as async context manager")
+
+        doi = key_to_doi(key)
+        if doi is None:
+            return None
 
         logger.info("  [Playwright] Trying DOI: %s", doi)
 

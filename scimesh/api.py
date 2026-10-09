@@ -12,6 +12,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Literal, Self
 
+import httpx
 import streamish as st
 
 from scimesh.cache import (
@@ -20,13 +21,15 @@ from scimesh.cache import (
     Cache,
     key_to_doi,
     normalize_key,
+    paper_key,
 )
 from scimesh.download import Downloader, create_downloaders, start_downloaders
 from scimesh.extract import extract_markdown, extractor_version
 from scimesh.httpcache import CachingTransport
 from scimesh.models import Paper, merge_papers
+from scimesh.pmlr import AistatsIndex
 from scimesh.providers import create as create_provider
-from scimesh.providers.base import Provider
+from scimesh.providers.base import USER_AGENT, Provider
 from scimesh.query.combinators import Query
 from scimesh.ratelimit import RateLimitedTransport
 from scimesh.search import DEFAULT_DEDUPE_WINDOW, OnError, search
@@ -81,16 +84,14 @@ class Scimesh:
         self._scihub = scihub
         self._host_concurrency = host_concurrency
         self._failure_ttl = failure_ttl
+        self._response_ttl = response_ttl
+        self._refresh = refresh
         self._downloaders: list[Downloader] | None = None
+        self._aistats: AistatsIndex | None = None
         self._stack = AsyncExitStack()
 
         for provider in self.providers:
-            provider.transport_factory = lambda: CachingTransport(
-                self.cache,
-                ttl=response_ttl,
-                refresh=refresh,
-                transport=RateLimitedTransport(),
-            )
+            provider.transport_factory = self._caching_transport
 
     @property
     def cache(self) -> Cache:
@@ -110,6 +111,7 @@ class Scimesh:
     ) -> None:
         await self._stack.aclose()
         self._downloaders = None
+        self._aistats = None
         if self._owns_cache and self._cache is not None:
             self._cache.close()
             self._cache = None
@@ -167,10 +169,83 @@ class Scimesh:
             merged = st.distinct_by(_dedupe_key, merged, window=DEFAULT_DEDUPE_WINDOW)
         return st.take(max_results, merged)
 
-    async def pdf(self, paper_id: str) -> Path | None:
-        """Path to the paper's PDF, downloading it once if needed."""
-        key = normalize_key(paper_id)
+    async def pdf(self, paper: str | Paper) -> Path | None:
+        """Path to the paper's PDF, downloading it once if needed.
 
+        A paper whose DOI yields no PDF, or that has none, is looked up by title
+        in the AISTATS proceedings on PMLR, which assign no DOIs.
+        """
+        located = await self._locate(paper)
+        return located[1] if located else None
+
+    async def text(self, paper: str | Paper) -> str | None:
+        """Paper text as markdown, extracting from the PDF once if needed."""
+        async for key in self._keys(paper):
+            text = await self._text(key)
+            if text is not None:
+                return text
+        return None
+
+    def fetch_many(
+        self,
+        papers: Iterable[str | Paper],
+        concurrency: int = 5,
+        extract: bool = False,
+    ) -> AsyncIterator[Fetch]:
+        """Fetch PDFs for many papers, optionally extracting their text too."""
+
+        async def fetch_one(paper: str | Paper) -> Fetch:
+            label = paper if isinstance(paper, str) else paper.title
+            try:
+                located = await self._locate(paper)
+            except Exception as e:
+                return Fetch(key=label, error=str(e))
+
+            if located is None:
+                return Fetch(key=label, error="not found")
+
+            key, path = located
+            source = self.cache.source(key)
+            if extract:
+                try:
+                    await self._text(key)
+                except Exception as e:
+                    return Fetch(key=key, path=path, source=source, error=f"extraction: {e}")
+
+            return Fetch(key=key, path=path, source=source)
+
+        return st.map_async(fetch_one, papers, concurrency=concurrency)
+
+    def search_text(self, term: str, limit: int = 100) -> list[str]:
+        """Keys of cached papers whose text matches an FTS5 query."""
+        return self.cache.search(term, limit=limit)
+
+    async def _keys(self, paper: str | Paper) -> AsyncIterator[str]:
+        """Keys a paper can be fetched by: its DOI first, then its AISTATS entry on PMLR.
+
+        The PMLR lookup runs only when the consumer asks past the DOI.
+        """
+        if isinstance(paper, str):
+            yield normalize_key(paper)
+            return
+
+        key = paper_key(paper)
+        if key is not None and key_to_doi(key) is not None:
+            yield key
+
+        found = await self._aistats_index().find(paper.title, paper.year)
+        if found is not None:
+            yield found
+
+    async def _locate(self, paper: str | Paper) -> tuple[str, Path] | None:
+        """The first key the paper's PDF is cached or downloaded under, with its path."""
+        async for key in self._keys(paper):
+            path = await self._pdf(key)
+            if path is not None:
+                return key, path
+        return None
+
+    async def _pdf(self, key: str) -> Path | None:
         cached = self.cache.pdf(key)
         if cached is not None:
             return cached
@@ -179,14 +254,9 @@ class Scimesh:
             logger.debug("Skipping %s: download failed recently", key)
             return None
 
-        doi = key_to_doi(key)
-        if doi is None:
-            self.cache.record_failure(key, "no DOI to download from")
-            return None
-
         for downloader in await self._open_downloaders():
             try:
-                content = await downloader.download(doi)
+                content = await downloader.download(key)
             except Exception as e:
                 logger.debug("Downloader %s failed for %s: %s", downloader.name, key, e)
                 continue
@@ -196,15 +266,12 @@ class Scimesh:
         self.cache.record_failure(key, "no downloader found a PDF")
         return None
 
-    async def text(self, paper_id: str) -> str | None:
-        """Paper text as markdown, extracting from the PDF once if needed."""
-        key = normalize_key(paper_id)
-
+    async def _text(self, key: str) -> str | None:
         cached = self.cache.text(key, extractor=extractor_version())
         if cached is not None:
             return cached
 
-        path = await self.pdf(key)
+        path = await self._pdf(key)
         if path is None:
             return None
 
@@ -212,38 +279,24 @@ class Scimesh:
         self.cache.save_text(key, text, extractor_version())
         return text
 
-    def fetch_many(
-        self,
-        paper_ids: Iterable[str],
-        concurrency: int = 5,
-        extract: bool = False,
-    ) -> AsyncIterator[Fetch]:
-        """Fetch PDFs for many papers, optionally extracting their text too."""
+    def _aistats_index(self) -> AistatsIndex:
+        if self._aistats is None:
+            client = httpx.AsyncClient(
+                timeout=30.0,
+                headers={"User-Agent": USER_AGENT},
+                transport=self._caching_transport(),
+            )
+            self._stack.push_async_callback(client.aclose)
+            self._aistats = AistatsIndex(client)
+        return self._aistats
 
-        async def fetch_one(paper_id: str) -> Fetch:
-            key = normalize_key(paper_id)
-            try:
-                path = await self.pdf(key)
-            except Exception as e:
-                return Fetch(key=key, error=str(e))
-
-            if path is None:
-                return Fetch(key=key, error="not found")
-
-            source = self.cache.source(key)
-            if extract:
-                try:
-                    await self.text(key)
-                except Exception as e:
-                    return Fetch(key=key, path=path, source=source, error=f"extraction: {e}")
-
-            return Fetch(key=key, path=path, source=source)
-
-        return st.map_async(fetch_one, paper_ids, concurrency=concurrency)
-
-    def search_text(self, term: str, limit: int = 100) -> list[str]:
-        """Keys of cached papers whose text matches an FTS5 query."""
-        return self.cache.search(term, limit=limit)
+    def _caching_transport(self) -> CachingTransport:
+        return CachingTransport(
+            self.cache,
+            ttl=self._response_ttl,
+            refresh=self._refresh,
+            transport=RateLimitedTransport(),
+        )
 
     async def _open_downloaders(self) -> list[Downloader]:
         if self._downloaders is None:

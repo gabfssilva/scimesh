@@ -79,8 +79,8 @@ class FakeDownloader(Downloader):
     async def __aexit__(self, *_: object) -> None:
         return None
 
-    async def download(self, doi: str) -> bytes | None:
-        self.calls.append(doi)
+    async def download(self, key: str) -> bytes | None:
+        self.calls.append(key)
         if self.error:
             raise self.error
         return self.content
@@ -92,8 +92,37 @@ def cache(tmp_path):
         yield cache
 
 
+class OnlyDownloader(FakeDownloader):
+    """Finds a PDF for one key only."""
+
+    def __init__(self, key: str):
+        super().__init__()
+        self.key = key
+
+    async def download(self, key: str) -> bytes | None:
+        self.calls.append(key)
+        return PDF if key == self.key else None
+
+
 def with_downloaders(monkeypatch, *downloaders):
     monkeypatch.setattr("scimesh.api.create_downloaders", lambda *_, **__: list(downloaders))
+
+
+class FakeAistats:
+    def __init__(self, papers: dict[str, str] | None = None):
+        self.papers = papers or {}
+        self.lookups: list[str] = []
+
+    async def find(self, title: str, year: int) -> str | None:
+        self.lookups.append(title)
+        return self.papers.get(title)
+
+
+@pytest.fixture
+def aistats(monkeypatch):
+    index = FakeAistats({"Glorot": "pmlr:v9/glorot10a"})
+    monkeypatch.setattr("scimesh.api.AistatsIndex", lambda client: index)
+    return index
 
 
 class TestSearch:
@@ -250,14 +279,66 @@ class TestPdf:
         assert downloader.calls == ["10.1234/a"]
         assert cache.failed_recently("10.1234/a") is True
 
-    async def test_does_not_download_without_a_doi(self, monkeypatch, cache):
+    async def test_passes_pmlr_keys_to_downloaders(self, monkeypatch, cache):
         downloader = FakeDownloader()
         with_downloaders(monkeypatch, downloader)
 
         async with Scimesh([], cache=cache) as sm:
-            assert await sm.pdf("s2:abc") is None
+            await sm.pdf("https://proceedings.mlr.press/v9/glorot10a.html")
+
+        assert downloader.calls == ["pmlr:v9/glorot10a"]
+
+    async def test_paper_with_doi_skips_the_pmlr_lookup(self, monkeypatch, cache, aistats):
+        downloader = FakeDownloader()
+        with_downloaders(monkeypatch, downloader)
+
+        async with Scimesh([], cache=cache) as sm:
+            await sm.pdf(paper(title="Glorot", doi="10.1234/A"))
+
+        assert downloader.calls == ["10.1234/a"]
+        assert aistats.lookups == []
+
+    async def test_arxiv_paper_skips_the_pmlr_lookup(self, monkeypatch, cache, aistats):
+        downloader = FakeDownloader()
+        with_downloaders(monkeypatch, downloader)
+
+        async with Scimesh([], cache=cache) as sm:
+            await sm.pdf(paper(title="Glorot", extras={"arxiv_id": "1706.03762v2"}))
+
+        assert downloader.calls == ["10.48550/arxiv.1706.03762"]
+        assert aistats.lookups == []
+
+    async def test_paper_without_doi_is_found_on_pmlr(self, monkeypatch, cache, aistats):
+        downloader = FakeDownloader()
+        with_downloaders(monkeypatch, downloader)
+
+        async with Scimesh([], cache=cache) as sm:
+            path = await sm.pdf(paper(title="Glorot", extras={"openalex_id": "W1"}))
+
+        assert path is not None
+        assert downloader.calls == ["pmlr:v9/glorot10a"]
+        assert cache.pdf("pmlr:v9/glorot10a") == path
+
+    async def test_falls_back_to_pmlr_when_the_doi_has_no_pdf(self, monkeypatch, cache, aistats):
+        downloader = OnlyDownloader("pmlr:v9/glorot10a")
+        with_downloaders(monkeypatch, downloader)
+
+        async with Scimesh([], cache=cache) as sm:
+            path = await sm.pdf(paper(title="Glorot", doi="10.1184/r1/1"))
+
+        assert path is not None
+        assert downloader.calls == ["10.1184/r1/1", "pmlr:v9/glorot10a"]
+        assert cache.failed_recently("10.1184/r1/1") is True
+
+    async def test_paper_found_nowhere_is_not_downloaded(self, monkeypatch, cache, aistats):
+        downloader = FakeDownloader()
+        with_downloaders(monkeypatch, downloader)
+
+        async with Scimesh([], cache=cache) as sm:
+            assert await sm.pdf(paper(title="Unknown", extras={"openalex_id": "W1"})) is None
 
         assert downloader.calls == []
+        assert aistats.lookups == ["Unknown"]
 
     async def test_arxiv_id_downloads_by_doi(self, monkeypatch, cache):
         downloader = FakeDownloader()
@@ -291,6 +372,16 @@ class TestText:
 
         assert len(extractor) == 1
         assert cache.text("10.1234/a") == "# Extracted"
+
+    async def test_paper_without_doi_is_cached_under_its_pmlr_key(
+        self, monkeypatch, cache, extractor, aistats
+    ):
+        with_downloaders(monkeypatch, FakeDownloader())
+
+        async with Scimesh([], cache=cache) as sm:
+            assert await sm.text(paper(title="Glorot")) == "# Extracted"
+
+        assert cache.text("pmlr:v9/glorot10a") == "# Extracted"
 
     async def test_reextracts_when_extractor_changes(self, monkeypatch, cache, extractor):
         with_downloaders(monkeypatch, FakeDownloader())
@@ -334,6 +425,24 @@ class TestFetchMany:
             fetches = [f async for f in sm.fetch_many(["10.1234/a"])]
 
         assert fetches[0].success is False
+        assert fetches[0].error == "not found"
+
+    async def test_accepts_papers(self, monkeypatch, cache, aistats):
+        with_downloaders(monkeypatch, FakeDownloader())
+
+        async with Scimesh([], cache=cache) as sm:
+            fetches = [f async for f in sm.fetch_many([paper(title="Glorot"), "10.1234/a"])]
+
+        assert {f.key for f in fetches} == {"pmlr:v9/glorot10a", "10.1234/a"}
+        assert all(f.success for f in fetches)
+
+    async def test_paper_without_identifier_is_reported_by_title(self, monkeypatch, cache, aistats):
+        with_downloaders(monkeypatch, FakeDownloader())
+
+        async with Scimesh([], cache=cache) as sm:
+            fetches = [f async for f in sm.fetch_many([paper(title="Unknown")])]
+
+        assert fetches[0].key == "Unknown"
         assert fetches[0].error == "not found"
 
     async def test_extracts_when_asked(self, monkeypatch, cache):

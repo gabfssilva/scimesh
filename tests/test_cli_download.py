@@ -9,10 +9,11 @@ from scimesh.cache import Cache
 from scimesh.cli import (
     _extract_arxiv_doi_from_url,
     _parse_ids_from_file,
-    _parse_ids_from_stdin,
+    _parse_papers_from_stdin,
     app,
 )
 from scimesh.download.base import Downloader
+from scimesh.models import Paper
 
 PDF = b"%PDF-1.4 fake"
 
@@ -30,8 +31,8 @@ class FakeDownloader(Downloader):
     async def __aexit__(self, *_: object) -> None:
         return None
 
-    async def download(self, doi: str) -> bytes | None:
-        self.calls.append(doi)
+    async def download(self, key: str) -> bytes | None:
+        self.calls.append(key)
         return self.content
 
 
@@ -87,12 +88,39 @@ class TestIdParsing:
             ),
         )
 
-        assert _parse_ids_from_stdin() == ["10.1234/a", "10.48550/arXiv.1706.03762"]
+        assert _parse_papers_from_stdin() == ["10.1234/a", "10.48550/arXiv.1706.03762"]
+
+    def test_stdin_keeps_papers_without_doi(self, monkeypatch):
+        glorot = {
+            "title": "Understanding the difficulty of training deep feedforward neural networks",
+            "year": 2010,
+            "source": "openalex",
+            "doi": None,
+            "extras": {"openalex_id": "https://openalex.org/W1533861849"},
+        }
+        pipe_stdin(monkeypatch, json.dumps({"papers": [glorot, {"title": "No year"}]}))
+
+        [paper] = _parse_papers_from_stdin()
+
+        assert isinstance(paper, Paper)
+        assert (paper.title, paper.year) == (glorot["title"], 2010)
+        assert paper.extras == glorot["extras"]
+
+    def test_stdin_paper_with_doi_stays_a_paper(self, monkeypatch):
+        pipe_stdin(
+            monkeypatch,
+            json.dumps({"papers": [{"title": "T", "year": 2020, "doi": "10.1184/r1/1"}]}),
+        )
+
+        [paper] = _parse_papers_from_stdin()
+
+        assert isinstance(paper, Paper)
+        assert paper.doi == "10.1184/r1/1"
 
     def test_stdin_invalid_json(self, monkeypatch):
         pipe_stdin(monkeypatch, "not json")
 
-        assert _parse_ids_from_stdin() == []
+        assert _parse_papers_from_stdin() == []
 
 
 class TestDownload:
@@ -120,6 +148,22 @@ class TestDownload:
         assert run("download", "-o", str(output)) == 0
 
         assert (output / "10.1234_a.pdf").exists()
+
+    def test_from_stdin_finds_aistats_paper_without_doi(
+        self, home, downloader, tmp_path, monkeypatch
+    ):
+        async def find(self, title, year):
+            return "pmlr:v9/glorot10a"
+
+        monkeypatch.setattr("scimesh.api.AistatsIndex.find", find)
+        paper = {"title": "Understanding deep feedforward networks", "year": 2010}
+        pipe_stdin(monkeypatch, json.dumps({"papers": [paper]}))
+        output = tmp_path / "pdfs"
+
+        assert run("download", "-o", str(output)) == 0
+
+        assert downloader.calls == ["pmlr:v9/glorot10a"]
+        assert (output / "pmlr_v9_glorot10a.pdf").read_bytes() == PDF
 
     def test_missing_file(self, home, tmp_path, capsys):
         assert run("download", "--from", str(tmp_path / "absent.txt")) == 1

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Self
 
 import httpx
 
+from scimesh.cache import key_to_doi
 from scimesh.download.base import Downloader
 
 if TYPE_CHECKING:
@@ -33,10 +34,15 @@ class OpenAccessDownloader(Downloader):
         """
         super().__init__(host_semaphores=host_semaphores)
         self.email = os.environ.get("UNPAYWALL_EMAIL")
+
+    async def __aenter__(self) -> Self:
+        # Raised on start rather than construction, so the other downloaders
+        # still run when Unpaywall is not configured.
         if not self.email:
             raise ValueError(
                 "UNPAYWALL_EMAIL environment variable is required for OpenAccessDownloader"
             )
+        return await super().__aenter__()
 
     def _unpaywall_url(self, doi: str) -> str:
         """Construct Unpaywall API URL for a given DOI."""
@@ -60,38 +66,24 @@ class OpenAccessDownloader(Downloader):
         """Construct arXiv PDF URL for a given arXiv ID."""
         return f"https://arxiv.org/pdf/{arxiv_id}.pdf"
 
-    async def _get(self, url: str, **kwargs: Any) -> httpx.Response:
-        """Make an HTTP GET request with per-host concurrency control.
-
-        Args:
-            url: The URL to fetch.
-            **kwargs: Additional arguments for httpx.get().
-
-        Returns:
-            The HTTP response.
-        """
-        if self._client is None:
-            raise RuntimeError("Downloader must be used as async context manager")
-
-        if self._host_semaphores:
-            async with self._host_semaphores.acquire(url):
-                return await self._client.get(url, **kwargs)
-        return await self._client.get(url, **kwargs)
-
-    async def download(self, doi: str) -> bytes | None:
+    async def download(self, key: str) -> bytes | None:
         """Download PDF for the given DOI.
 
         Uses Unpaywall API to find open access PDF locations.
         Falls back to direct arXiv URL for arXiv DOIs.
 
         Args:
-            doi: The DOI of the paper to download.
+            key: Cache key of the paper; only DOIs are fetched.
 
         Returns:
             PDF bytes if found, None otherwise.
         """
         if self._client is None:
             raise RuntimeError("Downloader must be used as async context manager")
+
+        doi = key_to_doi(key)
+        if doi is None:
+            return None
 
         try:
             unpaywall_url = self._unpaywall_url(doi)

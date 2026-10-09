@@ -15,7 +15,7 @@ Search arXiv, OpenAlex, Scopus and Semantic Scholar through one API, fetch PDFs 
 - **Scopus-style query syntax** - `TITLE(attention) AND AUTHOR(Vaswani)`
 - **Programmatic query API** - compose queries with Python operators (`&`, `|`, `~`)
 - **One cache** - API responses, PDFs, extracted text and failed downloads in `~/.scimesh`
-- **PDF download** - Open Access via Unpaywall, Sci-Hub opt-in
+- **PDF download** - Open Access via Unpaywall, AISTATS proceedings on PMLR, Sci-Hub opt-in
 - **Text extraction** - PDFs to markdown, extracted once and reused
 - **Citation graph** - papers citing or cited by a paper
 - **Export formats** - BibTeX, RIS, CSV, JSON
@@ -227,6 +227,7 @@ async with Scimesh(["openalex", "semantic_scholar"]) as sm:
         ...
 
     path = await sm.pdf("10.1038/nature14539")   # cache, else download, then cache
+    path = await sm.pdf(paper)                    # a Paper: DOI first, then AISTATS on PMLR
     text = await sm.text("10.1038/nature14539")  # cache, else extract, then cache
 
     async for fetch in sm.fetch_many(dois, concurrency=5, extract=True):
@@ -317,9 +318,11 @@ scimesh download [DOI] [OPTIONS]
 
 Papers come from the positional argument, `--from`, or JSON piped on stdin. Each one is downloaded once, cached, and copied into the output directory.
 
+PMLR assigns no DOIs, so a paper whose DOI yields no PDF, or that has none, is looked up by title in the AISTATS proceedings on PMLR. Ids can also be PMLR URLs (`https://proceedings.mlr.press/v9/glorot10a.html`).
+
 | Flag | Description | Default |
 |------|-------------|---------|
-| `-f, --from` | File with DOIs, one per line | - |
+| `-f, --from` | File with ids (DOI, arXiv id, PMLR URL), one per line | - |
 | `-o, --output` | Output directory | current dir |
 | `--extract` | Also extract and cache the text | false |
 | `--concurrency` | Concurrent downloads | 5 |
@@ -374,7 +377,7 @@ Everything in it is re-fetchable, so deleting the directory costs time, never wo
 - **Failures** are remembered for 7 days, so a paywalled paper is not retried on every run.
 - **TTL applies to responses and failures only.** A DOI resolves to the same PDF forever, and cached text is invalidated by the extractor version instead.
 - **Writes** go to the file first and the row second, so an interrupted download leaves at most an unreferenced file, which `cache gc` collects.
-- **Keys** are normalized DOIs. arXiv ids collapse onto their DOI (`1706.03762` and `arxiv:1706.03762` both become `10.48550/arxiv.1706.03762`); papers without a DOI keep a prefixed provider id.
+- **Keys** are normalized DOIs. arXiv ids collapse onto their DOI (`1706.03762` and `arxiv:1706.03762` both become `10.48550/arxiv.1706.03762`); PMLR papers are keyed by volume and slug (`pmlr:v9/glorot10a`); other papers without a DOI keep a prefixed provider id.
 
 ```python
 from scimesh import Cache

@@ -31,6 +31,22 @@ class TestDomainFallback:
     """Tests for domain fallback logic."""
 
     @pytest.mark.asyncio
+    async def test_ignores_keys_that_are_not_dois(self):
+        """Should not try any domain for a non-DOI key."""
+        attempted_domains: list[str] = []
+
+        async with SciHubDownloader() as downloader:
+
+            async def mock_attempt(doi, domain):
+                attempted_domains.append(domain)
+                return None
+
+            downloader._attempt_download = mock_attempt
+            assert await downloader.download("pmlr:v9/glorot10a") is None
+
+        assert attempted_domains == []
+
+    @pytest.mark.asyncio
     async def test_tries_domains_in_order(self):
         """Should try domains in order when earlier ones fail."""
         attempted_domains: list[str] = []

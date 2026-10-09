@@ -7,6 +7,7 @@ import pytest
 from scimesh.download import (
     Downloader,
     OpenAccessDownloader,
+    PmlrDownloader,
     SciHubDownloader,
     create_downloaders,
     parse_host_concurrency,
@@ -82,7 +83,7 @@ class LifecycleDownloader(Downloader):
     async def __aexit__(self, *_: object) -> None:
         self.exits += 1
 
-    async def download(self, doi: str) -> bytes | None:
+    async def download(self, key: str) -> bytes | None:
         return b"%PDF-1.4"
 
 
@@ -108,6 +109,16 @@ class TestStartDownloaders:
 
         assert started == [working]
         assert "browser not found" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_pmlr_runs_without_unpaywall(self, monkeypatch):
+        monkeypatch.delenv("UNPAYWALL_EMAIL", raising=False)
+
+        async with AsyncExitStack() as stack:
+            started = await start_downloaders(stack, create_downloaders())
+
+        assert any(isinstance(d, PmlrDownloader) for d in started)
+        assert not any(isinstance(d, OpenAccessDownloader) for d in started)
 
     @pytest.mark.asyncio
     async def test_preserves_order(self):

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import httpx
 
+from scimesh.cache import key_to_doi
 from scimesh.download.base import Downloader
 
 if TYPE_CHECKING:
@@ -72,24 +73,6 @@ class SciHubDownloader(Downloader):
 
         return None
 
-    async def _get(self, url: str, **kwargs: Any) -> httpx.Response:
-        """Make an HTTP GET request with per-host concurrency control.
-
-        Args:
-            url: The URL to fetch.
-            **kwargs: Additional arguments for httpx.get().
-
-        Returns:
-            The HTTP response.
-        """
-        if self._client is None:
-            raise RuntimeError("Downloader must be used as async context manager")
-
-        if self._host_semaphores:
-            async with self._host_semaphores.acquire(url):
-                return await self._client.get(url, **kwargs)
-        return await self._client.get(url, **kwargs)
-
     async def _attempt_download(self, doi: str, domain: str) -> bytes | None:
         """Attempt to download PDF from a specific Sci-Hub domain.
 
@@ -129,19 +112,23 @@ class SciHubDownloader(Downloader):
 
         return None
 
-    async def download(self, doi: str) -> bytes | None:
+    async def download(self, key: str) -> bytes | None:
         """Download PDF for the given DOI from Sci-Hub.
 
         Tries multiple Sci-Hub domains in order until one succeeds.
 
         Args:
-            doi: The DOI of the paper to download.
+            key: Cache key of the paper; only DOIs are fetched.
 
         Returns:
             PDF bytes if found, None otherwise.
         """
         if self._client is None:
             raise RuntimeError("Downloader must be used as async context manager")
+
+        doi = key_to_doi(key)
+        if doi is None:
+            return None
 
         logger.info("  [SciHub] Trying DOI: %s", doi)
         for domain in self.domains:

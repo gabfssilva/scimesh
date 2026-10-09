@@ -54,6 +54,20 @@ class TestNormalizeKey:
     def test_provider_id_keeps_prefix(self):
         assert normalize_key("s2:ABC123") == "s2:abc123"
 
+    @pytest.mark.parametrize(
+        "identifier",
+        [
+            "https://proceedings.mlr.press/v9/glorot10a.html",
+            "http://proceedings.mlr.press/v9/glorot10a/glorot10a.pdf",
+            "pmlr:v9/glorot10a",
+        ],
+    )
+    def test_pmlr_urls_collapse_onto_pmlr_key(self, identifier):
+        assert normalize_key(identifier) == "pmlr:v9/glorot10a"
+
+    def test_pmlr_key_is_not_a_doi(self):
+        assert key_to_doi(normalize_key("pmlr:v9/glorot10a")) is None
+
 
 class TestPaperKey:
     def test_prefers_doi(self):
