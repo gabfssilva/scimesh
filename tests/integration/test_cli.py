@@ -8,10 +8,22 @@ import tempfile
 from io import StringIO
 from pathlib import Path
 
+import pytest
+
 from tests.integration.conftest import (
+    ATTENTION_PAPER_CITATION,
     ATTENTION_PAPER_DOI,
+    ATTENTION_PAPER_REFERENCE,
     ATTENTION_PAPER_YEAR,
 )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def scimesh_home(tmp_path_factory):
+    """Keeps the CLI off the user's cache; tests repeating a query share one response."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("SCIMESH_HOME", str(tmp_path_factory.mktemp("scimesh")))
+        yield
 
 
 def run_cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
@@ -407,7 +419,7 @@ class TestCliCitations:
             "--direction",
             "out",
             "--max",
-            "5",
+            "50",
             "--format",
             "json",
         )
@@ -415,12 +427,12 @@ class TestCliCitations:
 
         data = json.loads(result.stdout)
         papers = data.get("papers", data if isinstance(data, list) else [])
-        assert len(papers) >= 1
+        titles = {paper["title"].lower() for paper in papers}
 
-        for paper in papers:
-            year = paper.get("year")
-            if year:
-                assert year <= ATTENTION_PAPER_YEAR
+        # Checked by known titles, not years: OpenAlex links a few references
+        # to the wrong work, such as a 2026 one for this 2017 paper.
+        assert ATTENTION_PAPER_REFERENCE in titles
+        assert ATTENTION_PAPER_CITATION not in titles
 
     def test_citations_returns_success(self):
         result = run_cli(

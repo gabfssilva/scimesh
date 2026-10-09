@@ -4,7 +4,9 @@ import pytest
 
 from scimesh.providers import OpenAlex, Scopus, SemanticScholar
 from tests.integration.conftest import (
+    ATTENTION_PAPER_CITATION,
     ATTENTION_PAPER_DOI,
+    ATTENTION_PAPER_REFERENCE,
     ATTENTION_PAPER_YEAR,
     BERT_PAPER_DOI,
     BERT_PAPER_YEAR,
@@ -84,7 +86,7 @@ class TestOpenAlexCitationsOut:
         assert len(papers) >= 1, "Attention paper has references"
 
     @pytest.mark.asyncio
-    async def test_citations_out_year_constraint(self):
+    async def test_citations_out_are_references(self):
         openalex = OpenAlex()
         papers = []
 
@@ -92,15 +94,18 @@ class TestOpenAlexCitationsOut:
             async for paper in openalex.citations(
                 ATTENTION_PAPER_DOI,
                 direction="out",
-                max_results=20,
+                max_results=50,
             ):
                 papers.append(paper)
 
         for paper in papers:
             assert_valid_paper(paper)
-            assert paper.year <= ATTENTION_PAPER_YEAR, (
-                f"Reference must be from {ATTENTION_PAPER_YEAR} or earlier, got {paper.year}"
-            )
+
+        # Checked by known titles, not years: OpenAlex links a few references
+        # to the wrong work, such as a 2026 one for this 2017 paper.
+        titles = {paper.title.lower() for paper in papers}
+        assert ATTENTION_PAPER_REFERENCE in titles
+        assert ATTENTION_PAPER_CITATION not in titles
 
 
 class TestOpenAlexCitationsBoth:

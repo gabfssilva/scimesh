@@ -7,7 +7,9 @@ from scimesh.providers import OpenAlex
 from scimesh.query import author, title, year
 from scimesh.query.combinators import citations
 from tests.integration.conftest import (
+    ATTENTION_PAPER_CITATION,
     ATTENTION_PAPER_DOI,
+    ATTENTION_PAPER_REFERENCE,
     ATTENTION_PAPER_TITLE,
     ATTENTION_PAPER_YEAR,
     QueryExpectation,
@@ -225,15 +227,15 @@ class TestOpenAlexCitations:
             async for paper in openalex.citations(
                 ATTENTION_PAPER_DOI,
                 direction="out",
-                max_results=10,
+                max_results=50,
             ):
                 papers.append(paper)
 
-        assert len(papers) >= 1, "Attention paper should have references"
-        for paper in papers:
-            assert paper.year <= ATTENTION_PAPER_YEAR, (
-                f"Reference should be from {ATTENTION_PAPER_YEAR} or earlier, got {paper.year}"
-            )
+        # Checked by known titles, not years: OpenAlex links a few references
+        # to the wrong work, such as a 2026 one for this 2017 paper.
+        titles = {paper.title.lower() for paper in papers}
+        assert ATTENTION_PAPER_REFERENCE in titles
+        assert ATTENTION_PAPER_CITATION not in titles
 
 
 class TestOpenAlexPagination:

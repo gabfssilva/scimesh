@@ -11,6 +11,10 @@ ATTENTION_PAPER_DOI = "10.48550/arXiv.1706.03762"
 ATTENTION_PAPER_SCOPUS_ID = "85043317328"
 ATTENTION_PAPER_TITLE = "Attention Is All You Need"
 ATTENTION_PAPER_YEAR = 2017
+ATTENTION_PAPER_REFERENCE = "deep residual learning for image recognition"
+ATTENTION_PAPER_CITATION = (
+    "bert: pre-training of deep bidirectional transformers for language understanding"
+)
 
 
 BERT_PAPER_DOI = "10.1038/s41586-020-2649-2"
@@ -44,7 +48,8 @@ class QueryExpectation:
 
 def assert_paper_satisfies(paper: Paper, expect: QueryExpectation) -> None:
     if expect.title_contains:
-        assert expect.title_contains.lower() in paper.title.lower(), (
+        # Search engines split hyphenated words, so "Deep-learning" matches "deep learning".
+        assert expect.title_contains.lower() in paper.title.lower().replace("-", " "), (
             f"Title should contain '{expect.title_contains}', got: {paper.title}"
         )
 
