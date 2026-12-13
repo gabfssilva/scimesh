@@ -1,5 +1,6 @@
 """Tests for the Scimesh facade."""
 
+import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
@@ -279,6 +280,30 @@ class TestPdf:
         assert downloader.calls == ["10.1234/a"]
         assert cache.failed_recently("10.1234/a") is True
 
+    async def test_miss_is_not_remembered_when_a_downloader_did_not_start(self, monkeypatch, cache):
+        class Unconfigured(FakeDownloader):
+            async def __aenter__(self):
+                raise ValueError("UNPAYWALL_EMAIL is required")
+
+        downloader = FakeDownloader(content=None)
+        with_downloaders(monkeypatch, Unconfigured(), downloader)
+
+        async with Scimesh([], cache=cache) as sm:
+            assert await sm.pdf("10.1234/a") is None
+            assert await sm.pdf("10.1234/a") is None
+
+        assert downloader.calls == ["10.1234/a", "10.1234/a"]
+        assert cache.failed_recently("10.1234/a") is False
+
+    async def test_miss_is_not_remembered_when_a_downloader_raised(self, monkeypatch, cache):
+        broken = FakeDownloader("broken", error=RuntimeError("connection reset"))
+        with_downloaders(monkeypatch, broken, FakeDownloader(content=None))
+
+        async with Scimesh([], cache=cache) as sm:
+            assert await sm.pdf("10.1234/a") is None
+
+        assert cache.failed_recently("10.1234/a") is False
+
     async def test_passes_pmlr_keys_to_downloaders(self, monkeypatch, cache):
         downloader = FakeDownloader()
         with_downloaders(monkeypatch, downloader)
@@ -405,7 +430,7 @@ class TestText:
 
         async with Scimesh([], cache=cache) as sm:
             await sm.text("10.1234/a")
-            assert sm.search_text("extracted") == ["10.1234/a"]
+            assert [match.key for match in sm.search_text("extracted")] == ["10.1234/a"]
 
 
 class TestFetchMany:
@@ -455,3 +480,20 @@ class TestFetchMany:
 
         assert fetches[0].success is True
         assert cache.text("10.1234/a") == "# Extracted"
+
+    async def test_concurrent_fetches_start_the_downloaders_once(self, monkeypatch, cache):
+        class SlowStart(FakeDownloader):
+            starts = 0
+
+            async def __aenter__(self):
+                await asyncio.sleep(0)
+                SlowStart.starts += 1
+                return self
+
+        with_downloaders(monkeypatch, SlowStart())
+
+        async with Scimesh([], cache=cache) as sm:
+            fetches = [f async for f in sm.fetch_many(["10.1234/a", "10.1234/b", "10.1234/c"])]
+
+        assert all(f.success for f in fetches)
+        assert SlowStart.starts == 1

@@ -1,0 +1,18 @@
+{
+  "name": "scimesh",
+  "owner": {
+    "name": "Gabriel Francisco",
+    "email": "gabfssilva@gmail.com"
+  },
+  "metadata": {
+    "description": "Skill and MCP server that search scientific papers, walk their citations and read their full text with scimesh",
+    "version": "0.2.1"
+  },
+  "plugins": [
+    {
+      "name": "scimesh",
+      "description": "Skill and MCP server that search scientific papers on arXiv, OpenAlex, Scopus and Semantic Scholar, walk their citations and read their full text with scimesh.",
+      "source": "./"
+    }
+  ]
+}

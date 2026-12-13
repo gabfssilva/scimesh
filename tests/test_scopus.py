@@ -5,6 +5,7 @@ import pytest
 
 from scimesh.providers.scopus import Scopus
 from scimesh.query.combinators import abstract, author, doi, fulltext, keyword, title, year
+from scimesh.query.parser import parse
 
 
 def test_translate_title():
@@ -110,6 +111,23 @@ def test_translate_complex_query():
     assert "KEY(CNN)" in result
     assert "AND" in result
     assert "OR" in result
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ('TITLE("data distribution")', 'TITLE("data distribution")'),
+        ('ABS("missing data" OR imputation)', '(ABS("missing data") OR ABS(imputation))'),
+        ('KEY("energy distance")', 'KEY("energy distance")'),
+        ('AUTHOR("Yoshua Bengio")', 'AUTH("Yoshua Bengio")'),
+        ('ALL("joint distribution")', 'ALL("joint distribution")'),
+        ("TITLE(data distribution)", "TITLE(data distribution)"),
+        ("TITLE({data distribution})", "TITLE({data distribution})"),
+        ("DOI(10.3389/fdata.2021.693674)", "DOI(10.3389/fdata.2021.693674)"),
+    ],
+)
+def test_translates_a_parsed_query(query, expected):
+    assert Scopus()._translate_query(parse(query)) == expected
 
 
 def test_loads_api_key_from_env(monkeypatch):

@@ -8,10 +8,15 @@ Supports:
 - ALL(x), FULL(x) - fulltext
 - PUBYEAR = 2020, PUBYEAR > 2020, PUBYEAR < 2020
 - AND, OR, AND NOT
+- "quoted text" for a phrase
 - Parentheses for grouping
 """
 
 import re
+from collections.abc import Container
+from functools import reduce
+
+from scimesh.exceptions import ParseError
 
 from .combinators import And, CitationRange, Field, Not, Or, Query, YearRange
 
@@ -28,22 +33,38 @@ FIELD_MAP: dict[str, list[str]] = {
     "FULL": ["fulltext"],
 }
 
-TOKEN_PATTERN = re.compile(
-    r"(TITLE-ABS-KEY|TITLE-ABS|TITLE|ABS|KEY|AUTHOR|AUTH|DOI|ALL|FULL|PUBYEAR|CITEDBY|CITATIONS|AND NOT|AND|OR|>=|<=|[()><=]|\d+|\"[^\"]*\"|[^\s()><=]+)"
-)
+PLAIN_TEXT_STOPS = frozenset({"AND", "AND NOT", "OR", "(", ")", "PUBYEAR", *FIELD_MAP})
+
+# Field names and operators are whole words, so none is listed here: an
+# alternative for one would also match the start of a term such as ANDROID.
+TOKEN_PATTERN = re.compile(r'AND NOT(?![^\s()><=])|>=|<=|[()><=]|"[^"]*"|[^\s()><=]+')
 
 
-def tokenize(query: str) -> list[str]:
-    """Tokenize a Scopus query string."""
-    tokens = TOKEN_PATTERN.findall(query)
-    return [t.strip('"') for t in tokens if t.strip()]
+def _is_phrase(token: str) -> bool:
+    return len(token) >= 2 and token[0] == token[-1] == '"'
+
+
+def tokenize(query: str) -> list[tuple[str, int]]:
+    """Tokens of a Scopus query string, each with its offset in the query.
+
+    A phrase keeps its double quotes, which tell it from a word or an operator.
+
+    Raises:
+        ParseError: If a quote is never closed.
+    """
+    tokens = [(match.group(), match.start()) for match in TOKEN_PATTERN.finditer(query)]
+    for token, offset in tokens:
+        if token.startswith('"') and not _is_phrase(token):
+            raise ParseError("Unterminated quote", offset)
+    return tokens
 
 
 class Parser:
     """Recursive descent parser for Scopus syntax."""
 
-    def __init__(self, tokens: list[str]):
-        self.tokens = tokens
+    def __init__(self, tokens: list[tuple[str, int]]):
+        self.tokens = [token for token, _ in tokens]
+        self.offsets = [offset for _, offset in tokens]
         self.pos = 0
 
     def peek(self) -> str | None:
@@ -52,6 +73,8 @@ class Parser:
         return None
 
     def consume(self) -> str:
+        if self.pos >= len(self.tokens):
+            raise ParseError("Unexpected end of query")
         token = self.tokens[self.pos]
         self.pos += 1
         return token
@@ -59,10 +82,25 @@ class Parser:
     def expect(self, expected: str) -> None:
         token = self.consume()
         if token != expected:
-            raise SyntaxError(f"Expected '{expected}', got '{token}'")
+            raise self.error(f"Expected '{expected}', got '{token}'", self.pos - 1)
+
+    def error(self, message: str, index: int) -> ParseError:
+        """A parse error pointing at the token at ``index``."""
+        return ParseError(message, self.offsets[index])
+
+    def consume_int(self, what: str) -> int:
+        token = self.consume()
+        if not token.isdigit():
+            raise self.error(f"Expected {what}, got '{token}'", self.pos - 1)
+        return int(token)
 
     def parse(self) -> Query:
-        return self.parse_or()
+        query = self.parse_or()
+        # A term that follows without an operator would otherwise be dropped,
+        # and the search would silently run on part of the query.
+        if self.pos < len(self.tokens):
+            raise self.error(f"Expected AND, OR or end of query, got '{self.peek()}'", self.pos)
+        return query
 
     def parse_or(self) -> Query:
         left = self.parse_and()
@@ -90,7 +128,7 @@ class Parser:
         token = self.peek()
 
         if token is None:
-            raise SyntaxError("Unexpected end of query")
+            raise ParseError("Unexpected end of query")
 
         if token == "(":
             self.consume()
@@ -151,26 +189,47 @@ class Parser:
             self.expect(")")
             return expr
 
-        terms: list[str] = []
-        while self.peek() not in (None, "AND", "OR", ")"):
-            terms.append(self.consume())
+        content = self._parse_terms(("AND", "OR", ")"))
+        if content is None:
+            if token is None:
+                raise ParseError("Unexpected end of query")
+            raise self.error(f"Expected a term, got '{token}'", self.pos)
 
-        if not terms:
-            raise SyntaxError(f"Expected term in field content, got: {token}")
+        return content
 
-        return Field("_raw", " ".join(terms))
+    def _parse_terms(self, stops: Container[str]) -> Query | None:
+        """Parse the terms up to a stop token into ``_raw`` placeholders, ANDed.
+
+        Consecutive words are one term and each phrase is its own.
+        """
+        terms: list[Field] = []
+        words: list[str] = []
+
+        def flush_words() -> None:
+            if words:
+                terms.append(Field("_raw", " ".join(words)))
+                words.clear()
+
+        while (token := self.peek()) is not None and token not in stops:
+            self.consume()
+            if not _is_phrase(token):
+                words.append(token)
+                continue
+
+            phrase = token[1:-1].strip()
+            if not phrase:
+                raise self.error("Empty phrase", self.pos - 1)
+            flush_words()
+            terms.append(Field("_raw", phrase, phrase=True))
+        flush_words()
+
+        return reduce(And, terms) if terms else None
 
     def _apply_fields_to_content(self, content: Query, fields: list[str]) -> Query:
         """Apply field names to a content query with _raw placeholders."""
         match content:
-            case Field(field="_raw", value=v):
-                if len(fields) == 1:
-                    return Field(fields[0], v)
-                else:
-                    result = Field(fields[0], v)
-                    for f in fields[1:]:
-                        result = Or(result, Field(f, v))
-                    return result
+            case Field(field="_raw", value=v, phrase=p):
+                return reduce(Or, [Field(f, v, p) for f in fields])
             case Or(left=l, right=r):
                 return Or(
                     self._apply_fields_to_content(l, fields),
@@ -187,7 +246,8 @@ class Parser:
     def parse_pubyear(self) -> Query:
         self.consume()
         op = self.consume()
-        year_val = int(self.consume())
+        op_index = self.pos - 1
+        year_val = self.consume_int("a year")
 
         if op == "=":
             return YearRange(start=year_val, end=year_val)
@@ -200,12 +260,13 @@ class Parser:
         elif op == "<=":
             return YearRange(start=None, end=year_val)
         else:
-            raise SyntaxError(f"Unknown PUBYEAR operator: {op}")
+            raise self.error(f"Unknown PUBYEAR operator '{op}'", op_index)
 
     def parse_citedby(self) -> Query:
         self.consume()
         op = self.consume()
-        count_val = int(self.consume())
+        op_index = self.pos - 1
+        count_val = self.consume_int("a citation count")
 
         if op == "=":
             return CitationRange(min=count_val, max=count_val)
@@ -218,30 +279,22 @@ class Parser:
         elif op == "<=":
             return CitationRange(min=None, max=count_val)
         else:
-            raise SyntaxError(f"Unknown CITEDBY operator: {op}")
+            raise self.error(f"Unknown CITEDBY operator '{op}'", op_index)
 
     def parse_plain_text(self) -> Query:
         """Parse plain text without field specifier as title + abstract search."""
 
-        text_parts: list[str] = []
-        while self.peek() is not None:
-            token = self.peek()
+        content = self._parse_terms(PLAIN_TEXT_STOPS)
+        if content is None:
+            raise self.error(f"Expected a term, got '{self.peek()}'", self.pos)
 
-            if token in ("AND", "AND NOT", "OR", "(", ")", "PUBYEAR") or token in FIELD_MAP:
-                break
-            text_parts.append(self.consume())
-
-        if not text_parts:
-            raise SyntaxError("Expected text")
-
-        value = " ".join(text_parts)
-
-        return Or(Field("title", value), Field("abstract", value))
+        return self._apply_fields_to_content(content, ["title", "abstract"])
 
 
 def parse(query: str) -> Query:
-    """Parse a Scopus query string into a Query AST."""
-    tokens = tokenize(query)
-    parser = Parser(tokens)
-    result = parser.parse()
-    return result
+    """Parse a Scopus query string into a Query AST.
+
+    Raises:
+        ParseError: If the query is malformed, with the offset of the offending token.
+    """
+    return Parser(tokenize(query)).parse()

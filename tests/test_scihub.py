@@ -312,6 +312,23 @@ class TestGracefulFailure:
         assert result == pdf_content
 
     @pytest.mark.asyncio
+    async def test_none_when_the_pdf_link_answers_with_a_page(self):
+        async with SciHubDownloader() as downloader:
+
+            async def mock_get(url, **kwargs):
+                mock_response = MagicMock()
+                mock_response.status_code = 200
+                mock_response.text = '<embed src="https://example.com/paper.pdf">'
+                mock_response.content = b"<html>captcha</html>"
+                return mock_response
+
+            assert downloader._client is not None
+            downloader._client.get = mock_get
+            result = await downloader.download("10.1234/test")
+
+        assert result is None
+
+    @pytest.mark.asyncio
     async def test_raises_runtime_error_without_context_manager(self):
         """Should raise RuntimeError when called without context manager."""
         downloader = SciHubDownloader()

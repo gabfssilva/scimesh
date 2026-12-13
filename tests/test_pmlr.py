@@ -211,3 +211,13 @@ class TestPmlrDownloader:
         server = Server({"/v9/glorot10a.html": (200, "<html>no link</html>")})
 
         assert await pmlr_download("pmlr:v9/glorot10a", server) is None
+
+    async def test_none_when_the_pdf_link_answers_with_a_page(self):
+        server = Server(
+            {
+                "/v300/x26a.html": (200, PAGE),
+                "/mlresearch/v300/main/assets/x26a/x26a.pdf": (200, "<html>rate limited</html>"),
+            }
+        )
+
+        assert await pmlr_download("pmlr:v300/x26a", server) is None

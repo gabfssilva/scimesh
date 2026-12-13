@@ -75,13 +75,13 @@ class SemanticScholar(Provider):
         match query:
             case Field(field="title", value=v):
                 terms.append(f'"{v}"')
-            case Field(field="author", value=v):
+            case Field(field="author", term=v):
                 terms.append(v)
-            case Field(field="abstract", value=v):
+            case Field(field="abstract", term=v):
                 terms.append(v)
-            case Field(field="keyword", value=v):
+            case Field(field="keyword", term=v):
                 terms.append(v)
-            case Field(field="fulltext", value=v):
+            case Field(field="fulltext", term=v):
                 terms.append(v)
             case Field(field="doi", value=v):
                 terms.append(v)

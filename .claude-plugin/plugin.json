@@ -1,13 +1,21 @@
 {
   "name": "scimesh",
-  "description": "Systematic literature review skills for scientific research using scimesh",
   "version": "0.2.1",
+  "description": "Skill and MCP server that search scientific papers, walk their citations and read their full text with scimesh",
   "author": {
-    "name": "Gabriel Francisco",
-    "email": "gabfssilva@gmail.com"
+    "name": "Gabriel Francisco"
   },
-  "homepage": "https://github.com/gabfssilva/scimesh",
-  "repository": "https://github.com/gabfssilva/scimesh",
   "license": "MIT",
-  "keywords": ["slr", "literature-review", "prisma", "papers", "research", "scimesh"]
+  "mcpServers": {
+    "scimesh": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "scimesh[mcp]",
+        "scimesh",
+        "mcp"
+      ]
+    }
+  }
 }

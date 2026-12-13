@@ -1,0 +1,39 @@
+name: scimesh
+version: 0.2.1
+description: Skill and MCP server that search scientific papers, walk their citations and read their full text with scimesh
+author: Gabriel Francisco
+license: MIT
+targets: [claude, copilot, codex]
+includes: auto
+
+dependencies:
+  mcp:
+    # Codex and Copilot CLI load the plugin's server from .mcp.json, which
+    # apm pack does not write: keep its command and args equal to this entry.
+    # Its env_vars names the variables Codex forwards to the server.
+    - name: scimesh
+      registry: false
+      transport: stdio
+      command: uvx
+      args: ["--from", "scimesh[mcp]", "scimesh", "mcp"]
+
+marketplace:
+  owner:
+    name: Gabriel Francisco
+    email: gabfssilva@gmail.com
+  metadata:
+    description: Scientific paper search, citation graph and full text for research workflows
+  outputs:
+    claude: {}
+    copilot: {}
+    codex: {}
+  packages:
+    - name: scimesh
+      source: ./
+      description: Skill and MCP server that search scientific papers on arXiv, OpenAlex, Scopus and Semantic Scholar, walk their citations and read their full text with scimesh.
+      category: research
+      homepage: https://github.com/gabfssilva/scimesh
+      repository: https://github.com/gabfssilva/scimesh
+      license: MIT
+      author: Gabriel Francisco
+      keywords: [papers, literature-search, citations, mcp, research, scimesh]

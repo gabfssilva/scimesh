@@ -333,3 +333,41 @@ class TestDownload:
 
             result = await downloader.download("10.1234/test.doi")
             assert result is None
+
+    async def test_skips_locations_that_answer_with_a_page(self, monkeypatch):
+        monkeypatch.setenv("UNPAYWALL_EMAIL", "test@example.com")
+        locations = {
+            "oa_locations": [
+                {"url_for_pdf": "https://example.com/interstitial"},
+                {"url_for_pdf": "https://example.com/paper.pdf"},
+            ]
+        }
+        pdf_content = b"%PDF-1.4 fake pdf content"
+
+        async def get(url, **kwargs):
+            if "unpaywall.org" in url:
+                return httpx.Response(200, json=locations)
+            if url.endswith("/interstitial"):
+                return httpx.Response(200, content=b"<html>Preparing to download ...</html>")
+            return httpx.Response(200, content=pdf_content)
+
+        async with OpenAccessDownloader() as downloader:
+            assert downloader._client is not None
+            downloader._client.get = get
+
+            assert await downloader.download("10.1234/test.doi") == pdf_content
+
+    async def test_none_when_every_location_answers_with_a_page(self, monkeypatch):
+        monkeypatch.setenv("UNPAYWALL_EMAIL", "test@example.com")
+        locations = {"oa_locations": [{"url_for_pdf": "https://example.com/interstitial"}]}
+
+        async def get(url, **kwargs):
+            if "unpaywall.org" in url:
+                return httpx.Response(200, json=locations)
+            return httpx.Response(200, content=b"<html>Preparing to download ...</html>")
+
+        async with OpenAccessDownloader() as downloader:
+            assert downloader._client is not None
+            downloader._client.get = get
+
+            assert await downloader.download("10.48550/arXiv.1908.06954") is None

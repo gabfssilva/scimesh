@@ -1,4 +1,7 @@
 # tests/test_parser.py
+import pytest
+
+from scimesh.exceptions import ParseError
 from scimesh.query.combinators import And, CitationRange, Field, Not, Or, YearRange
 from scimesh.query.parser import parse
 
@@ -114,8 +117,8 @@ def test_parse_title_with_or_inside():
     """TITLE with OR inside should expand to OR of Fields."""
     q = parse('TITLE("deep learning" OR "neural network")')
     assert isinstance(q, Or)
-    assert q.left == Field("title", "deep learning")
-    assert q.right == Field("title", "neural network")
+    assert q.left == Field("title", "deep learning", phrase=True)
+    assert q.right == Field("title", "neural network", phrase=True)
 
 
 def test_parse_title_abs_with_or_inside():
@@ -131,8 +134,8 @@ def test_parse_title_abs_with_or_inside():
     assert isinstance(q, Or)
     # Left side: TITLE-ABS("deep learning")
     assert isinstance(q.left, Or)
-    assert q.left.left == Field("title", "deep learning")
-    assert q.left.right == Field("abstract", "deep learning")
+    assert q.left.left == Field("title", "deep learning", phrase=True)
+    assert q.left.right == Field("abstract", "deep learning", phrase=True)
     # Right side: TITLE-ABS(imputation)
     assert isinstance(q.right, Or)
     assert q.right.left == Field("title", "imputation")
@@ -212,8 +215,8 @@ def test_parse_title_with_and_inside():
     """TITLE with AND inside should expand to AND of Fields."""
     q = parse('TITLE("imputation" AND "tabular")')
     assert isinstance(q, And)
-    assert q.left == Field("title", "imputation")
-    assert q.right == Field("title", "tabular")
+    assert q.left == Field("title", "imputation", phrase=True)
+    assert q.right == Field("title", "tabular", phrase=True)
 
 
 def test_parse_title_with_multiple_and_inside():
@@ -240,12 +243,12 @@ def test_parse_title_abs_with_and_inside():
     assert isinstance(q, And)
     # Left side: TITLE-ABS("imputation")
     assert isinstance(q.left, Or)
-    assert q.left.left == Field("title", "imputation")
-    assert q.left.right == Field("abstract", "imputation")
+    assert q.left.left == Field("title", "imputation", phrase=True)
+    assert q.left.right == Field("abstract", "imputation", phrase=True)
     # Right side: TITLE-ABS("tabular")
     assert isinstance(q.right, Or)
-    assert q.right.left == Field("title", "tabular")
-    assert q.right.right == Field("abstract", "tabular")
+    assert q.right.left == Field("title", "tabular", phrase=True)
+    assert q.right.right == Field("abstract", "tabular", phrase=True)
 
 
 def test_parse_title_with_and_and_or_inside():
@@ -253,10 +256,10 @@ def test_parse_title_with_and_and_or_inside():
     q = parse('TITLE("a" OR "b" AND "c")')
     # Should be: Or(Field(title, a), And(Field(title, b), Field(title, c)))
     assert isinstance(q, Or)
-    assert q.left == Field("title", "a")
+    assert q.left == Field("title", "a", phrase=True)
     assert isinstance(q.right, And)
-    assert q.right.left == Field("title", "b")
-    assert q.right.right == Field("title", "c")
+    assert q.right.left == Field("title", "b", phrase=True)
+    assert q.right.right == Field("title", "c", phrase=True)
 
 
 def test_parse_title_with_parentheses_inside():
@@ -265,6 +268,81 @@ def test_parse_title_with_parentheses_inside():
     # Should be: And(Or(Field(title, a), Field(title, b)), Field(title, c))
     assert isinstance(q, And)
     assert isinstance(q.left, Or)
-    assert q.left.left == Field("title", "a")
-    assert q.left.right == Field("title", "b")
-    assert q.right == Field("title", "c")
+    assert q.left.left == Field("title", "a", phrase=True)
+    assert q.left.right == Field("title", "b", phrase=True)
+    assert q.right == Field("title", "c", phrase=True)
+
+
+def test_quoted_text_is_a_phrase():
+    assert parse('TITLE("data distribution")') == Field("title", "data distribution", phrase=True)
+
+
+def test_unquoted_words_are_not_a_phrase():
+    assert parse("TITLE(data distribution)") == Field("title", "data distribution")
+
+
+def test_words_and_phrases_in_one_field_are_anded():
+    q = parse('TITLE(imputation "missing data" benchmark comparison)')
+
+    assert q == And(
+        And(Field("title", "imputation"), Field("title", "missing data", phrase=True)),
+        Field("title", "benchmark comparison"),
+    )
+
+
+def test_quoted_plain_text_is_a_phrase():
+    q = parse('"attention mechanism"')
+
+    assert q == Or(
+        Field("title", "attention mechanism", phrase=True),
+        Field("abstract", "attention mechanism", phrase=True),
+    )
+
+
+def test_a_quoted_operator_is_a_term():
+    assert parse('TITLE("AND")') == Field("title", "AND", phrase=True)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("DOI(10.3389/fdata.2021.693674)", Field("doi", "10.3389/fdata.2021.693674")),
+        ("TITLE(3D imputation)", Field("title", "3D imputation")),
+        ("TITLE(ANDROID)", Field("title", "ANDROID")),
+        ("TITLE(ORCA)", Field("title", "ORCA")),
+        ("TITLE(KEYNOTE)", Field("title", "KEYNOTE")),
+        ("PUBYEAR>=2020", YearRange(start=2020, end=None)),
+    ],
+)
+def test_a_term_is_one_token(query, expected):
+    assert parse(query) == expected
+
+
+@pytest.mark.parametrize("query", ["", "TITLE(unclosed", "TITLE(", "TITLE(a) AND", "PUBYEAR >"])
+def test_unterminated_query_is_a_parse_error(query):
+    with pytest.raises(ParseError, match="Unexpected end of query"):
+        parse(query)
+
+
+@pytest.mark.parametrize(
+    ("query", "message", "position"),
+    [
+        ("TITLE(a) TITLE(b)", "Expected AND, OR or end of query, got 'TITLE'", 9),
+        ("TITLE(a) )", "Expected AND, OR or end of query, got ')'", 9),
+        ("transformers (survey)", "Expected AND, OR or end of query, got '('", 13),
+        ("TITLE a", "Expected '(', got 'a'", 6),
+        ("TITLE()", "Expected a term, got ')'", 6),
+        ("TITLE(a) AND )", "Expected a term, got ')'", 13),
+        ("PUBYEAR > abc", "Expected a year, got 'abc'", 10),
+        ("CITEDBY >= many", "Expected a citation count, got 'many'", 11),
+        ("PUBYEAR AND 2020", "Unknown PUBYEAR operator 'AND'", 8),
+        ('TITLE("missing data)', "Unterminated quote", 6),
+        ('TITLE("")', "Empty phrase", 6),
+    ],
+)
+def test_malformed_query_names_the_offending_token(query, message, position):
+    with pytest.raises(ParseError) as error:
+        parse(query)
+
+    assert str(error.value) == f"{message} at position {position}"
+    assert error.value.position == position

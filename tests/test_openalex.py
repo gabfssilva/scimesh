@@ -143,7 +143,7 @@ def test_translate_title_abs_no_duplicate_terms():
     search, filters = provider._build_params(q)
 
     # Each term should use title_and_abstract.search filter, ANDed via comma
-    assert "title_and_abstract.search:deep learning" in filters
+    assert 'title_and_abstract.search:"deep learning"' in filters
     assert "title_and_abstract.search:imputation" in filters
 
 
@@ -156,7 +156,58 @@ def test_translate_or_inside_title_abs():
     search, filters = provider._build_params(q)
 
     # OpenAlex OR syntax: filter_name:value1|value2
-    assert "title_and_abstract.search:deep learning|neural network" in filters
+    assert 'title_and_abstract.search:"deep learning"|"neural network"' in filters
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ('TITLE("data distribution")', 'title.search:"data distribution"'),
+        ('ABS("data distribution")', 'abstract.search:"data distribution"'),
+        ('ALL("data distribution")', 'fulltext.search:"data distribution"'),
+        ('AUTHOR("Yoshua Bengio")', 'raw_author_name.search:"Yoshua Bengio"'),
+        ('TITLE("missing data" OR imputation)', 'title.search:"missing data"|imputation'),
+        ("TITLE(data distribution)", "title.search:data distribution"),
+        ('DOI("10.3389/fdata.2021.693674")', "doi:10.3389/fdata.2021.693674"),
+    ],
+)
+def test_phrases_stay_quoted_in_filters(query, expected):
+    from scimesh.query.parser import parse
+
+    _, filters = OpenAlex()._build_params(parse(query))
+
+    assert filters == expected
+
+
+def test_a_keyword_phrase_stays_quoted_in_the_search():
+    from scimesh.query.parser import parse
+
+    search, _ = OpenAlex()._build_params(parse('KEY("energy distance" OR imputation)'))
+
+    assert search == '("energy distance" OR imputation)'
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("TITLE-ABS-KEY(imputation)", "title_and_abstract.search:imputation"),
+        (
+            'TITLE-ABS-KEY("missing data" OR "missing values" OR imputation)',
+            'title_and_abstract.search:"missing data"|"missing values"|imputation',
+        ),
+        (
+            'TITLE-ABS-KEY(imputation) AND TITLE-ABS-KEY(benchmark OR "energy distance")',
+            "title_and_abstract.search:imputation,"
+            'title_and_abstract.search:benchmark|"energy distance"',
+        ),
+    ],
+)
+def test_title_abs_key_searches_title_and_abstract(query, expected):
+    from scimesh.query.parser import parse
+
+    search, filters = OpenAlex()._build_params(parse(query))
+
+    assert (search, filters) == ("", expected)
 
 
 def test_translate_complex_or_and_structure():
@@ -369,3 +420,26 @@ def test_openalex_citation_filter_range():
     search_str, filter_str = provider._build_params(query)
     assert "cited_by_count:>99" in filter_str
     assert "cited_by_count:<501" in filter_str
+
+
+def test_pdf_url_is_the_pdf_of_the_best_open_access_location():
+    work = _make_work("W1", "A Paper", 2020)
+    work["open_access"] = {"is_oa": True, "oa_url": "https://example.com/paper.pdf"}
+    work["best_oa_location"] = {"pdf_url": "https://example.com/paper.pdf"}
+
+    paper = OpenAlex()._parse_work(work)
+
+    assert paper is not None
+    assert paper.pdf_url == "https://example.com/paper.pdf"
+
+
+def test_no_pdf_url_when_open_access_is_only_a_landing_page():
+    work = _make_work("W1", "A Paper", 2020)
+    work["open_access"] = {"is_oa": True, "oa_url": "https://hdl.handle.net/2434/594064"}
+    work["best_oa_location"] = {"pdf_url": None}
+
+    paper = OpenAlex()._parse_work(work)
+
+    assert paper is not None
+    assert paper.open_access
+    assert paper.pdf_url is None

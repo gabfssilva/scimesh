@@ -1,24 +1,32 @@
 {
-  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "scimesh",
-  "description": "Scientific research tools for systematic literature reviews, paper searching, and academic workflow management",
   "owner": {
     "name": "Gabriel Francisco",
     "email": "gabfssilva@gmail.com"
   },
+  "metadata": {
+    "description": "Scientific paper search, citation graph and full text for research workflows"
+  },
   "plugins": [
     {
       "name": "scimesh",
-      "description": "Systematic literature review skills for scientific research using scimesh. Includes paper searching, screening workflows, PRISMA flowcharts, and evidence extraction.",
-      "version": "0.2.1",
+      "description": "Skill and MCP server that search scientific papers on arXiv, OpenAlex, Scopus and Semantic Scholar, walk their citations and read their full text with scimesh.",
       "author": {
-        "name": "Gabriel Francisco",
-        "email": "gabfssilva@gmail.com"
+        "name": "Gabriel Francisco"
       },
-      "source": "./",
+      "license": "MIT",
+      "repository": "https://github.com/gabfssilva/scimesh",
+      "tags": [
+        "papers",
+        "literature-search",
+        "citations",
+        "mcp",
+        "research",
+        "scimesh"
+      ],
       "category": "research",
       "homepage": "https://github.com/gabfssilva/scimesh",
-      "keywords": ["slr", "literature-review", "prisma", "papers", "research", "scimesh"]
+      "source": "./"
     }
   ]
 }

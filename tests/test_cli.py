@@ -69,6 +69,12 @@ class TestSearch:
     def test_unknown_format(self):
         assert run("search", "TITLE(test)", "-f", "nope") == 1
 
+    def test_malformed_query(self, capsys, monkeypatch, tmp_path):
+        monkeypatch.setenv("SCIMESH_HOME", str(tmp_path / "scimesh"))
+
+        assert run("search", "TITLE(a) TITLE(b)", "-f", "csv") == 1
+        assert "Invalid query: Expected AND, OR or end of query" in capsys.readouterr().err
+
     def test_workspace_format_is_gone(self, capsys):
         assert run("search", "TITLE(test)", "-f", "workspace") == 1
         assert "Unknown export format" in capsys.readouterr().err

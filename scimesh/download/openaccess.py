@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Self
 import httpx
 
 from scimesh.cache import key_to_doi
-from scimesh.download.base import Downloader
+from scimesh.download.base import Downloader, pdf_body
 
 if TYPE_CHECKING:
     from scimesh.download.host_concurrency import HostSemaphores
@@ -100,16 +100,14 @@ class OpenAccessDownloader(Downloader):
                 for location in oa_locations:
                     pdf_url = location.get("url_for_pdf")
                     if pdf_url:
-                        pdf_response = await self._get(pdf_url, follow_redirects=True)
-                        if pdf_response.status_code == 200:
-                            return pdf_response.content
+                        content = pdf_body(await self._get(pdf_url, follow_redirects=True))
+                        if content is not None:
+                            return content
 
             arxiv_id = self._extract_arxiv_id(doi)
             if arxiv_id:
                 arxiv_url = self._arxiv_pdf_url(arxiv_id)
-                pdf_response = await self._get(arxiv_url, follow_redirects=True)
-                if pdf_response.status_code == 200:
-                    return pdf_response.content
+                return pdf_body(await self._get(arxiv_url, follow_redirects=True))
 
         except httpx.RequestError:
             return None

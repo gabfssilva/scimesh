@@ -24,6 +24,8 @@ from scimesh.pmlr import key_from_url
 DEFAULT_FAILURE_TTL = timedelta(days=7)
 DEFAULT_RESPONSE_TTL = timedelta(days=1)
 
+_SNIPPET_TOKENS = 32
+
 _DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", re.IGNORECASE)
 _DOI = re.compile(r"^10\.\d{4,9}/\S+$")
 _ARXIV = re.compile(r"^(?:arxiv:)?(\d{4}\.\d{4,5})(?:v\d+)?$", re.IGNORECASE)
@@ -77,6 +79,11 @@ CREATE TRIGGER IF NOT EXISTS texts_au AFTER UPDATE ON texts BEGIN
     INSERT INTO texts_fts(rowid, content) VALUES (new.rowid, new.content);
 END;
 """
+
+
+def is_pdf(content: bytes) -> bool:
+    """Whether bytes start like a PDF file."""
+    return content.startswith(b"%PDF")
 
 
 def default_root() -> Path:
@@ -141,6 +148,14 @@ def key_to_doi(key: str) -> str | None:
 
 
 @dataclass(frozen=True, slots=True)
+class TextMatch:
+    """A cached paper whose text matches a query, with the passage that matched."""
+
+    key: str
+    snippet: str
+
+
+@dataclass(frozen=True, slots=True)
 class CacheStats:
     """Counts and disk usage of the cache."""
 
@@ -153,7 +168,10 @@ class CacheStats:
 
 @dataclass(frozen=True, slots=True)
 class GcReport:
-    """Inconsistencies found and fixed by a garbage collection pass."""
+    """Inconsistencies found and fixed by a garbage collection pass.
+
+    ``dropped_rows`` counts documents whose file vanished or is not a PDF.
+    """
 
     dropped_rows: int
     deleted_files: int
@@ -279,14 +297,15 @@ class Cache:
             (normalize_key(key), extractor, content, _now()),
         )
 
-    def search(self, term: str, limit: int = 100) -> list[str]:
-        """Keys whose extracted text matches an FTS5 query, best first."""
+    def search(self, term: str, limit: int = 100) -> list[TextMatch]:
+        """Papers whose extracted text matches an FTS5 query, best first."""
         rows = self._conn.execute(
-            "SELECT t.key FROM texts_fts f JOIN texts t ON t.rowid = f.rowid "
+            "SELECT t.key, snippet(texts_fts, 0, '', '', '…', ?) "
+            "FROM texts_fts f JOIN texts t ON t.rowid = f.rowid "
             "WHERE texts_fts MATCH ? ORDER BY bm25(texts_fts) LIMIT ?",
-            (term, limit),
+            (_SNIPPET_TOKENS, term, limit),
         ).fetchall()
-        return [row[0] for row in rows]
+        return [TextMatch(key=key, snippet=" ".join(snippet.split())) for key, snippet in rows]
 
     def response(self, url: str, ttl: timedelta = DEFAULT_RESPONSE_TTL) -> tuple[bytes, str] | None:
         """Cached body and content type for a URL, or None when absent or stale."""
@@ -348,16 +367,24 @@ class Cache:
         )
 
     def gc(self, response_ttl: timedelta = DEFAULT_RESPONSE_TTL) -> GcReport:
-        """Drop dangling rows, delete unreferenced files, expire stale responses."""
+        """Drop dangling rows and documents that are not PDFs, delete unreferenced
+        files, expire stale responses.
+        """
         referenced: set[str] = set()
         dropped = 0
 
         for key, sha256 in self._conn.execute("SELECT key, sha256 FROM documents").fetchall():
-            if self._path_for(sha256).exists():
+            path = self._path_for(sha256)
+            if path.exists() and _starts_as_pdf(path):
                 referenced.add(sha256)
-            else:
-                self._conn.execute("DELETE FROM documents WHERE key = ?", (key,))
-                dropped += 1
+                continue
+
+            self._conn.execute("DELETE FROM documents WHERE key = ?", (key,))
+            dropped += 1
+            if path.exists():
+                # Releases that did not check the body cached the page a host
+                # answered with; the text extracted from it is as wrong.
+                self._conn.execute("DELETE FROM texts WHERE key = ?", (key,))
 
         deleted = 0
         for path in self.files_dir.iterdir():
@@ -385,13 +412,20 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _starts_as_pdf(path: Path) -> bool:
+    with path.open("rb") as f:
+        return is_pdf(f.read(4))
+
+
 __all__ = [
     "Cache",
     "CacheStats",
     "DEFAULT_FAILURE_TTL",
     "DEFAULT_RESPONSE_TTL",
     "GcReport",
+    "TextMatch",
     "default_root",
+    "is_pdf",
     "key_to_doi",
     "normalize_key",
     "paper_key",

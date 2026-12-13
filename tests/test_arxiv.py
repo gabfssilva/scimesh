@@ -6,6 +6,7 @@ import pytest
 
 from scimesh.providers.arxiv import ATOM_NS, Arxiv
 from scimesh.query.combinators import abstract, author, fulltext, title, year
+from scimesh.query.parser import parse
 
 
 def test_translate_title():
@@ -27,6 +28,12 @@ def test_translate_abstract():
     q = abstract("attention mechanism")
     result = provider._translate_query(q)
     assert result == 'abs:"attention mechanism"'
+
+
+def test_a_parsed_phrase_stays_quoted():
+    q = parse('TITLE("data distribution") AND ABS(imputation)')
+
+    assert Arxiv()._translate_query(q) == '(ti:"data distribution" AND abs:"imputation")'
 
 
 def test_translate_fulltext():

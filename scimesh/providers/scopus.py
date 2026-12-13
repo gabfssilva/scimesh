@@ -45,17 +45,17 @@ class Scopus(Provider):
     def _translate_query(self, query: Query) -> str:
         """Convert Query AST to Scopus query syntax."""
         match query:
-            case Field(field="title", value=v):
+            case Field(field="title", term=v):
                 return f"TITLE({v})"
-            case Field(field="author", value=v):
+            case Field(field="author", term=v):
                 return f"AUTH({v})"
-            case Field(field="abstract", value=v):
+            case Field(field="abstract", term=v):
                 return f"ABS({v})"
-            case Field(field="keyword", value=v):
+            case Field(field="keyword", term=v):
                 return f"KEY({v})"
-            case Field(field="fulltext", value=v):
+            case Field(field="fulltext", term=v):
                 return f"ALL({v})"
-            case Field(field="doi", value=v):
+            case Field(field="doi", term=v):
                 return f"DOI({v})"
             case And(left=l, right=r):
                 return f"({self._translate_query(l)} AND {self._translate_query(r)})"

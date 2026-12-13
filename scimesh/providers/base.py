@@ -23,6 +23,7 @@ class Provider(ABC):
     def __init__(self, api_key: str | None = None) -> None:
         self._api_key = api_key or self._load_from_env()
         self._client: httpx.AsyncClient | None = None
+        self._opens = 0
         self.transport_factory: Callable[[], httpx.AsyncBaseTransport] | None = None
         """Builds the transport for each open, so responses can be cached."""
 
@@ -84,15 +85,20 @@ class Provider(ABC):
         yield
 
     async def __aenter__(self) -> Self:
-        # arXiv and OpenAlex both ask clients to identify themselves.
-        self._client = httpx.AsyncClient(
-            timeout=30.0,
-            headers={"User-Agent": USER_AGENT, **self._auth_headers()},
-            transport=self.transport_factory() if self.transport_factory else None,
-        )
+        # Overlapping uses share one client, closed by the last to leave: a
+        # provider serves concurrent lookups, each opening it for itself.
+        if self._opens == 0:
+            # arXiv and OpenAlex both ask clients to identify themselves.
+            self._client = httpx.AsyncClient(
+                timeout=30.0,
+                headers={"User-Agent": USER_AGENT, **self._auth_headers()},
+                transport=self.transport_factory() if self.transport_factory else None,
+            )
+        self._opens += 1
         return self
 
     async def __aexit__(self, *_: object) -> None:
-        if self._client:
-            await self._client.aclose()
-            self._client = None
+        self._opens -= 1
+        if self._opens == 0 and self._client:
+            client, self._client = self._client, None
+            await client.aclose()

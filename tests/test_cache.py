@@ -177,18 +177,33 @@ class TestSearch:
         cache.save_text("10.1234/a", "transformers attend to tokens", extractor="v1")
         cache.save_text("10.1234/b", "convolutions slide over pixels", extractor="v1")
 
-        assert cache.search("transformers") == ["10.1234/a"]
+        assert [match.key for match in cache.search("transformers")] == ["10.1234/a"]
+
+    def test_returns_the_passage_around_the_match(self, cache):
+        text = (
+            "# Method\n\n"
+            + "filler " * 60
+            + "we impute\nmissing   values with a prior "
+            + "tail " * 60
+        )
+        cache.save_text("10.1234/a", text, extractor="v1")
+
+        (match,) = cache.search("impute")
+
+        assert "we impute missing values with a prior" in match.snippet
+        assert match.snippet.startswith("…") and match.snippet.endswith("…")
+        assert len(match.snippet) < 300
 
     def test_stems_terms(self, cache):
         cache.save_text("10.1234/a", "the model attends to every token", extractor="v1")
 
-        assert cache.search("attend") == ["10.1234/a"]
+        assert [match.key for match in cache.search("attend")] == ["10.1234/a"]
 
     def test_phrase_query(self, cache):
         cache.save_text("10.1234/a", "we study missing value imputation", extractor="v1")
         cache.save_text("10.1234/b", "imputation is missing from this text", extractor="v1")
 
-        assert cache.search('"missing value"') == ["10.1234/a"]
+        assert [match.key for match in cache.search('"missing value"')] == ["10.1234/a"]
 
     def test_respects_limit(self, cache):
         for i in range(5):
@@ -201,7 +216,7 @@ class TestSearch:
         cache.save_text("10.1234/a", "convolutions", extractor="v1")
 
         assert cache.search("transformers") == []
-        assert cache.search("convolutions") == ["10.1234/a"]
+        assert [match.key for match in cache.search("convolutions")] == ["10.1234/a"]
 
 
 class TestFailures:
@@ -251,6 +266,24 @@ class TestMaintenance:
 
         assert report.dropped_rows == 1
         assert cache.stats().documents == 0
+
+    def test_gc_drops_documents_that_are_not_pdfs(self, cache):
+        page = cache.save_pdf(
+            "10.1234/blocked", b"<html>JavaScript is disabled</html>", "open_access"
+        )
+        cache.save_text("10.1234/blocked", "JavaScript is disabled", "pymupdf4llm/1")
+        cache.save_pdf("10.1234/a", PDF, source="open_access")
+        cache.save_text("10.1234/a", "attention is all you need", "pymupdf4llm/1")
+
+        report = cache.gc()
+
+        assert (report.dropped_rows, report.deleted_files) == (1, 1)
+        assert not page.exists()
+        assert cache.pdf("10.1234/blocked") is None
+        assert cache.text("10.1234/blocked") is None
+        assert cache.search("javascript") == []
+        assert cache.pdf("10.1234/a") is not None
+        assert cache.text("10.1234/a") == "attention is all you need"
 
     def test_gc_deletes_unreferenced_files(self, cache):
         cache.save_pdf("10.1234/a", PDF, source="open_access")

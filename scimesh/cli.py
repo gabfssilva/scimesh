@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -12,7 +13,8 @@ import cyclopts
 import streamish as st
 
 from scimesh.api import Direction, Scimesh
-from scimesh.cache import Cache
+from scimesh.cache import DEFAULT_FAILURE_TTL, Cache
+from scimesh.exceptions import ParseError
 from scimesh.export import ALL_FORMATS, get_exporter
 from scimesh.export.tree import TreeExporter
 from scimesh.models import Paper, SearchResult
@@ -133,7 +135,11 @@ def search(
                 totals[paper.source] = totals.get(paper.source, 0) + 1
         return papers, totals
 
-    papers, totals = asyncio.run(run())
+    try:
+        papers, totals = asyncio.run(run())
+    except ParseError as e:
+        print(f"Error: Invalid query: {e}", file=sys.stderr)
+        sys.exit(1)
 
     if streaming:
         print(f"\nTotal: {len(papers)} papers", file=sys.stderr)
@@ -322,6 +328,16 @@ def _collect_papers(paper_id: str | None, from_file: Path | None) -> list[str | 
     return papers
 
 
+def _fetcher(scihub: bool, host_concurrency: str | None, retry: bool) -> Scimesh:
+    """A Scimesh for fetching papers; ``retry`` ignores remembered download failures."""
+    return Scimesh(
+        [],
+        scihub=scihub,
+        host_concurrency=host_concurrency,
+        failure_ttl=timedelta(0) if retry else DEFAULT_FAILURE_TTL,
+    )
+
+
 def _output_name(key: str) -> str:
     return re.sub(r'[\\/:*?"<>|]', "_", key) + ".pdf"
 
@@ -346,6 +362,10 @@ def download(
     scihub: Annotated[
         bool,
         cyclopts.Parameter(name="--scihub", help="Enable Sci-Hub fallback (use at your own risk)"),
+    ] = False,
+    retry: Annotated[
+        bool,
+        cyclopts.Parameter(name="--retry", help="Retry papers whose download failed recently"),
     ] = False,
     concurrency: Annotated[
         int,
@@ -372,7 +392,7 @@ def download(
 
     async def run() -> tuple[int, int]:
         succeeded = failed = 0
-        async with Scimesh([], scihub=scihub, host_concurrency=host_concurrency) as sm:
+        async with _fetcher(scihub, host_concurrency, retry) as sm:
             async for fetch in sm.fetch_many(papers, concurrency=concurrency, extract=extract):
                 if fetch.success:
                     assert fetch.path is not None
@@ -400,6 +420,10 @@ def text(
         bool,
         cyclopts.Parameter(name="--scihub", help="Enable Sci-Hub fallback (use at your own risk)"),
     ] = False,
+    retry: Annotated[
+        bool,
+        cyclopts.Parameter(name="--retry", help="Retry a paper whose download failed recently"),
+    ] = False,
     host_concurrency: Annotated[
         str | None,
         cyclopts.Parameter(name="--host-concurrency", help="Concurrency limit for downloads"),
@@ -413,7 +437,7 @@ def text(
     _setup_logging(log_level)
 
     async def run() -> str | None:
-        async with Scimesh([], scihub=scihub, host_concurrency=host_concurrency) as sm:
+        async with _fetcher(scihub, host_concurrency, retry) as sm:
             return await sm.text(paper_id)
 
     markdown = asyncio.run(run())
@@ -427,6 +451,33 @@ def text(
         print(f"Wrote {len(markdown)} characters to {output}")
     else:
         print(markdown)
+
+
+@app.command(name="mcp")
+def mcp(
+    scihub: Annotated[
+        bool,
+        cyclopts.Parameter(name="--scihub", help="Enable Sci-Hub fallback (use at your own risk)"),
+    ] = False,
+    host_concurrency: Annotated[
+        str | None,
+        cyclopts.Parameter(name="--host-concurrency", help="Concurrency limit for downloads"),
+    ] = None,
+) -> None:
+    """Serve search, citations and paper text to MCP clients over stdio."""
+    try:
+        from scimesh.mcp import create_server
+    except ModuleNotFoundError as e:
+        if e.name != "mcp":
+            raise
+        print(
+            "Error: the MCP server needs the 'mcp' extra. "
+            "Run: uvx --from 'scimesh[mcp]' scimesh mcp",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    create_server(scihub=scihub, host_concurrency=host_concurrency).run()
 
 
 @cache_app.command(name="stats")
@@ -451,16 +502,18 @@ def cache_search(
 ) -> None:
     """Search the text of papers already in the cache."""
     with Cache() as cache:
-        keys = cache.search(term, limit=max_results)
+        matches = cache.search(term, limit=max_results)
 
-    for key in keys:
-        print(key)
-    print(f"\nTotal: {len(keys)} papers", file=sys.stderr)
+    for match in matches:
+        print(match.key)
+    print(f"\nTotal: {len(matches)} papers", file=sys.stderr)
 
 
 @cache_app.command(name="gc")
 def cache_gc() -> None:
-    """Drop dangling rows, delete unreferenced files, expire stale API responses."""
+    """Drop dangling rows and documents that are not PDFs, delete unreferenced files,
+    expire stale API responses.
+    """
     with Cache() as cache:
         report = cache.gc()
     print(

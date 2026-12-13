@@ -19,6 +19,7 @@ from scimesh.cache import (
     DEFAULT_FAILURE_TTL,
     DEFAULT_RESPONSE_TTL,
     Cache,
+    TextMatch,
     key_to_doi,
     normalize_key,
     paper_key,
@@ -87,6 +88,8 @@ class Scimesh:
         self._response_ttl = response_ttl
         self._refresh = refresh
         self._downloaders: list[Downloader] | None = None
+        self._downloaders_skipped = False
+        self._downloaders_lock = asyncio.Lock()
         self._aistats: AistatsIndex | None = None
         self._stack = AsyncExitStack()
 
@@ -216,8 +219,8 @@ class Scimesh:
 
         return st.map_async(fetch_one, papers, concurrency=concurrency)
 
-    def search_text(self, term: str, limit: int = 100) -> list[str]:
-        """Keys of cached papers whose text matches an FTS5 query."""
+    def search_text(self, term: str, limit: int = 100) -> list[TextMatch]:
+        """Cached papers whose text matches an FTS5 query, each with the matching passage."""
         return self.cache.search(term, limit=limit)
 
     async def _keys(self, paper: str | Paper) -> AsyncIterator[str]:
@@ -254,16 +257,23 @@ class Scimesh:
             logger.debug("Skipping %s: download failed recently", key)
             return None
 
-        for downloader in await self._open_downloaders():
+        downloaders = await self._open_downloaders()
+        # A miss is remembered only when every downloader ran: one that did not
+        # start or that raised might find the PDF once it is configured or reachable.
+        conclusive = not self._downloaders_skipped
+
+        for downloader in downloaders:
             try:
                 content = await downloader.download(key)
             except Exception as e:
                 logger.debug("Downloader %s failed for %s: %s", downloader.name, key, e)
+                conclusive = False
                 continue
             if content:
                 return self.cache.save_pdf(key, content, source=downloader.name)
 
-        self.cache.record_failure(key, "no downloader found a PDF")
+        if conclusive:
+            self.cache.record_failure(key, "no downloader found a PDF")
         return None
 
     async def _text(self, key: str) -> str | None:
@@ -299,11 +309,13 @@ class Scimesh:
         )
 
     async def _open_downloaders(self) -> list[Downloader]:
-        if self._downloaders is None:
-            self._downloaders = await start_downloaders(
-                self._stack, create_downloaders(self._host_concurrency, self._scihub)
-            )
-        return self._downloaders
+        # Concurrent fetches would otherwise each start their own set, browser included.
+        async with self._downloaders_lock:
+            if self._downloaders is None:
+                created = create_downloaders(self._host_concurrency, self._scihub)
+                self._downloaders = await start_downloaders(self._stack, created)
+                self._downloaders_skipped = len(self._downloaders) < len(created)
+            return self._downloaders
 
     def _report(self, provider: Provider, error: Exception) -> None:
         match self.on_error:

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from scimesh.cache import key_to_doi
-from scimesh.download.base import Downloader
+from scimesh.download.base import Downloader, pdf_body
 
 if TYPE_CHECKING:
     from scimesh.download.host_concurrency import HostSemaphores
@@ -102,15 +102,11 @@ class SciHubDownloader(Downloader):
             if pdf_url.startswith("/"):
                 pdf_url = f"https://{domain}{pdf_url}"
 
-            pdf_response = await self._get(pdf_url, follow_redirects=True)
-            if pdf_response.status_code == 200:
-                return pdf_response.content
+            return pdf_body(await self._get(pdf_url, follow_redirects=True))
 
         except (httpx.RequestError, httpx.TimeoutException) as e:
             logger.debug("  [SciHub] Connection error for %s: %s", domain, e)
             return None
-
-        return None
 
     async def download(self, key: str) -> bytes | None:
         """Download PDF for the given DOI from Sci-Hub.

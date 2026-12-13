@@ -10,10 +10,23 @@ from typing import TYPE_CHECKING, Self
 
 import httpx
 
+from scimesh.cache import is_pdf
+
 if TYPE_CHECKING:
     from scimesh.download.host_concurrency import HostSemaphores
 
 logger = logging.getLogger(__name__)
+
+
+def pdf_body(response: httpx.Response) -> bytes | None:
+    """The body of a response when it is a PDF, else None.
+
+    Hosts answer 200 with an HTML page for download interstitials, logins,
+    captchas and rate limits; saving one would cache it as the paper.
+    """
+    if response.status_code == 200 and is_pdf(response.content):
+        return response.content
+    return None
 
 
 class Downloader(ABC):

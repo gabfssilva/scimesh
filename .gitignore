@@ -33,3 +33,10 @@ htmlcov/
 # Logs
 *.log
 docs/plans/
+
+# The Codex marketplace lives under .agents/, which a global ignore file may exclude.
+!.agents/
+.agents/*
+!.agents/plugins/
+.agents/plugins/*
+!.agents/plugins/marketplace.json

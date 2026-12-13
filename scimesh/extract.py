@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import sys
+import threading
 from contextlib import redirect_stdout
 from functools import cache
 from importlib.metadata import version
 from pathlib import Path
+
+# PyMuPDF keeps process-wide state and is not thread-safe: extractions that
+# overlap in different threads fail, whichever PDFs they read.
+_lock = threading.Lock()
 
 
 @cache
@@ -23,10 +28,11 @@ def extract_markdown(pdf_path: Path) -> str:
     """
     # pymupdf4llm prints a banner to stdout on import, which would corrupt
     # piped CLI output.
-    with redirect_stdout(sys.stderr):
-        import pymupdf4llm
+    with _lock:
+        with redirect_stdout(sys.stderr):
+            import pymupdf4llm
 
-    markdown = pymupdf4llm.to_markdown(pdf_path)
+        markdown = pymupdf4llm.to_markdown(pdf_path)
     if not isinstance(markdown, str):
         raise TypeError(f"expected markdown text, got {type(markdown).__name__}")
     return markdown

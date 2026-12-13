@@ -55,6 +55,7 @@ version-file = "scimesh/_version.py"
 
 [project.optional-dependencies]
 browser = ["playwright>=1.49.0"]
+mcp = ["mcp>=2.3.0"]
 
 [dependency-groups]
 dev = [
@@ -66,6 +67,7 @@ dev = [
     "pyright>=1.1.0",
     "pre-commit>=4.5.1",
     "playwright>=1.49.0",
+    "mcp>=2.3.0",
 ]
 
 [tool.ruff]

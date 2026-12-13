@@ -194,6 +194,17 @@ class TestDownload:
 
         assert downloader.calls == ["10.1234/paper"]
 
+    def test_retry_ignores_a_remembered_failure(self, home, downloader, tmp_path):
+        output = tmp_path / "pdfs"
+        with Cache() as cache:
+            cache.record_failure("10.1234/paper", "no downloader found a PDF")
+
+        run("download", "10.1234/paper", "-o", str(output))
+        assert downloader.calls == []
+
+        run("download", "10.1234/paper", "-o", str(output), "--retry")
+        assert downloader.calls == ["10.1234/paper"]
+
     def test_extract_caches_text(self, home, downloader, monkeypatch, tmp_path):
         monkeypatch.setattr("scimesh.api.extract_markdown", lambda path: "# Extracted")
 
@@ -224,6 +235,15 @@ class TestText:
 
         assert run("text", "10.1234/paper") == 1
         assert "No text available" in capsys.readouterr().err
+
+    def test_retry_ignores_a_remembered_failure(self, home, downloader, monkeypatch, capsys):
+        monkeypatch.setattr("scimesh.api.extract_markdown", lambda path: "# Extracted")
+        with Cache() as cache:
+            cache.record_failure("10.1234/paper", "no downloader found a PDF")
+
+        assert run("text", "10.1234/paper") == 1
+        assert run("text", "10.1234/paper", "--retry") == 0
+        assert "# Extracted" in capsys.readouterr().out
 
 
 class TestCacheCommands:

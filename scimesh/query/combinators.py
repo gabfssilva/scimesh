@@ -17,10 +17,16 @@ class Query:
 
 @dataclass(frozen=True, slots=True)
 class Field(Query):
-    """Field match: field=value."""
+    """Field match: every word of ``value``, or ``value`` as written when ``phrase``."""
 
     field: str
     value: str
+    phrase: bool = False
+
+    @property
+    def term(self) -> str:
+        """The value, in double quotes when it is a phrase."""
+        return f'"{self.value}"' if self.phrase else self.value
 
 
 @dataclass(frozen=True, slots=True)

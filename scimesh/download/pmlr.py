@@ -6,7 +6,7 @@ import re
 
 import httpx
 
-from scimesh.download.base import Downloader
+from scimesh.download.base import Downloader, pdf_body
 from scimesh.pmlr import BASE_URL, parse_key
 
 
@@ -50,10 +50,6 @@ class PmlrDownloader(Downloader):
             if link is None:
                 return None
 
-            pdf = await self._get(link.group(1), follow_redirects=True)
-            if pdf.status_code == 200:
-                return pdf.content
+            return pdf_body(await self._get(link.group(1), follow_redirects=True))
         except httpx.RequestError:
             return None
-
-        return None

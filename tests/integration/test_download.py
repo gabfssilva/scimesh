@@ -51,7 +51,7 @@ class TestDownloadCaching:
             assert text is not None
             assert "attention" in text.lower()
             assert sm.cache.text(ATTENTION_PAPER_DOI) == text
-            assert sm.search_text("attention") == [ATTENTION_PAPER_DOI.lower()]
+            assert [m.key for m in sm.search_text("attention")] == [ATTENTION_PAPER_DOI.lower()]
 
 
 @requires_unpaywall

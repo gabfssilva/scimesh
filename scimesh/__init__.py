@@ -1,7 +1,7 @@
 """scimesh - A scientific literature search library."""
 
 from scimesh.api import Fetch, Scimesh
-from scimesh.cache import Cache, normalize_key
+from scimesh.cache import Cache, TextMatch, normalize_key
 from scimesh.exceptions import (
     DownloadError,
     ParseError,
@@ -45,6 +45,7 @@ __all__ = [
     "SciMeshError",
     "Scimesh",
     "SearchResult",
+    "TextMatch",
     "YearRange",
     "abstract",
     "author",

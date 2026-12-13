@@ -1,0 +1,11 @@
+{
+  "name": "scimesh",
+  "version": "0.2.1",
+  "description": "Skill and MCP server that search scientific papers, walk their citations and read their full text with scimesh",
+  "author": {
+    "name": "Gabriel Francisco"
+  },
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "scimesh": {
+      "command": "uvx",
+      "args": ["--from", "scimesh[mcp]", "scimesh", "mcp"],
+      "env_vars": [
+        "UNPAYWALL_EMAIL",
+        "OPENALEX_API_KEY",
+        "SCOPUS_API_KEY",
+        "SEMANTIC_SCHOLAR_API_KEY",
+        "SCIMESH_HOME"
+      ]
+    }
+  }
+}

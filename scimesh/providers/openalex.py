@@ -102,12 +102,12 @@ class OpenAlex(Provider):
         Only keyword fields go to general search terms.
         """
         match query:
-            case Field(field="keyword", value=v):
+            case Field(field="keyword", term=v):
                 if v not in seen:
                     seen.add(v)
                     terms.append(v)
             case Or(left=l, right=r):
-                if not self._is_title_abs_pattern(query):
+                if self._title_abs_term(query) is None:
                     self._collect_terms_recursive(l, terms, seen)
                     self._collect_terms_recursive(r, terms, seen)
             case And(left=l, right=r):
@@ -116,23 +116,20 @@ class OpenAlex(Provider):
             case _:
                 pass
 
-    def _is_title_abs_pattern(self, query: Query) -> bool:
-        """Check if query is Or(Field(title, v), Field(abstract, v)) pattern."""
-        match query:
-            case Or(left=Field(field="title", value=v1), right=Field(field="abstract", value=v2)):
-                return v1 == v2
-            case Or(left=Field(field="abstract", value=v1), right=Field(field="title", value=v2)):
-                return v1 == v2
-            case _:
-                return False
+    def _title_abs_term(self, query: Query) -> str | None:
+        """The term of a TITLE-ABS or TITLE-ABS-KEY expansion, else None.
 
-    def _get_title_abs_value(self, query: Query) -> str | None:
-        """Extract value from TITLE-ABS pattern."""
+        OpenAlex has no text search over keywords, and a filter cannot be ORed
+        with the search parameter, so the keyword leg of TITLE-ABS-KEY is dropped.
+        """
         match query:
-            case Or(left=Field(field="title", value=v), right=Field(field="abstract")):
-                return v
-            case Or(left=Field(field="abstract"), right=Field(field="title", value=v)):
-                return v
+            case Or(left=Or() as title_abs, right=Field(field="keyword", term=keyword)):
+                return keyword if self._title_abs_term(title_abs) == keyword else None
+            case (
+                Or(left=Field(field="title", term=a), right=Field(field="abstract", term=b))
+                | Or(left=Field(field="abstract", term=a), right=Field(field="title", term=b))
+            ):
+                return a if a == b else None
             case _:
                 return None
 
@@ -144,20 +141,20 @@ class OpenAlex(Provider):
         - Pipe (|) for OR between values of the same filter type
         """
         match query:
-            case Field(field="title", value=v):
+            case Field(field="title", term=v):
                 filters.append(f"title.search:{v}")
-            case Field(field="abstract", value=v):
+            case Field(field="abstract", term=v):
                 filters.append(f"abstract.search:{v}")
-            case Field(field="fulltext", value=v):
+            case Field(field="fulltext", term=v):
                 filters.append(f"fulltext.search:{v}")
-            case Field(field="author", value=v):
+            case Field(field="author", term=v):
                 filters.append(f"raw_author_name.search:{v}")
             case Field(field="doi", value=v):
                 filters.append(f"doi:{v}")
             case Or(left=l, right=r):
-                title_abs_value = self._get_title_abs_value(query)
-                if title_abs_value is not None:
-                    filters.append(f"title_and_abstract.search:{title_abs_value}")
+                title_abs_term = self._title_abs_term(query)
+                if title_abs_term is not None:
+                    filters.append(f"title_and_abstract.search:{title_abs_term}")
                 else:
                     or_filter = self._build_or_filter(query)
                     if or_filter:
@@ -217,16 +214,17 @@ class OpenAlex(Provider):
         if filter_name is None:
             return None
 
-        values = [f.value for f in fields]
+        # doi is an exact-match filter, where quotes would be part of the value.
+        values = [f.value if field_type == "doi" else f.term for f in fields]
         return f"{filter_name}:{'|'.join(values)}"
 
     def _collect_or_title_abs_values(self, query: Query) -> list[str]:
         """Collect values from OR tree where each leaf is a TITLE-ABS pattern."""
         match query:
             case Or(left=l, right=r):
-                title_abs_value = self._get_title_abs_value(query)
-                if title_abs_value is not None:
-                    return [title_abs_value]
+                title_abs_term = self._title_abs_term(query)
+                if title_abs_term is not None:
+                    return [title_abs_term]
 
                 left_vals = self._collect_or_title_abs_values(l)
                 right_vals = self._collect_or_title_abs_values(r)
@@ -423,7 +421,8 @@ class OpenAlex(Provider):
 
         open_access_info = work.get("open_access", {})
         is_oa = open_access_info.get("is_oa", False)
-        pdf_url = open_access_info.get("oa_url")
+        # open_access.oa_url falls back to a landing page; only the location has the PDF.
+        pdf_url = (work.get("best_oa_location") or {}).get("pdf_url")
 
         references_count = work.get("referenced_works_count")
 

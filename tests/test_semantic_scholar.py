@@ -7,6 +7,7 @@ import pytest
 
 from scimesh.providers.semantic_scholar import SemanticScholar
 from scimesh.query.combinators import abstract, author, doi, fulltext, keyword, title, year
+from scimesh.query.parser import parse
 
 
 def test_translate_title():
@@ -30,6 +31,23 @@ def test_translate_abstract():
     q = abstract("attention mechanism")
     query_str, year_start, year_end = provider._translate_query(q)
     assert "attention mechanism" in query_str
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ('ABS("data distribution")', '"data distribution"'),
+        ('KEY("data distribution")', '"data distribution"'),
+        ('ALL("data distribution")', '"data distribution"'),
+        ('TITLE("data distribution")', '"data distribution"'),
+        ('ABS("missing data" OR imputation)', '("missing data" | imputation)'),
+        ("ABS(data distribution)", "data distribution"),
+    ],
+)
+def test_phrases_stay_quoted(query, expected):
+    query_str, _, _ = SemanticScholar()._translate_query(parse(query))
+
+    assert query_str == expected
 
 
 def test_translate_keyword():
