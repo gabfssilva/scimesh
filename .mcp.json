@@ -2,7 +2,7 @@
   "mcpServers": {
     "scimesh": {
       "command": "uvx",
-      "args": ["--from", "scimesh[mcp]", "scimesh", "mcp"],
+      "args": ["--from", "scimesh[mcp]==0.4.0", "scimesh", "mcp"],
       "env_vars": [
         "UNPAYWALL_EMAIL",
         "OPENALEX_API_KEY",

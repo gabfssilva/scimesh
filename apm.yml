@@ -1,5 +1,5 @@
 name: scimesh
-version: 0.2.1
+version: 0.4.0
 description: Skill and MCP server that search scientific papers, walk their citations and read their full text with scimesh
 author: Gabriel Francisco
 license: MIT
@@ -10,12 +10,14 @@ dependencies:
   mcp:
     # Codex and Copilot CLI load the plugin's server from .mcp.json, which
     # apm pack does not write: keep its command and args equal to this entry.
+    # The server is pinned to the plugin's version, so a plugin update brings
+    # its server: a release changes version, these args and .mcp.json together.
     # Its env_vars names the variables Codex forwards to the server.
     - name: scimesh
       registry: false
       transport: stdio
       command: uvx
-      args: ["--from", "scimesh[mcp]", "scimesh", "mcp"]
+      args: ["--from", "scimesh[mcp]==0.4.0", "scimesh", "mcp"]
 
 marketplace:
   owner:

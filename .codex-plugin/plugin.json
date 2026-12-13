@@ -1,6 +1,6 @@
 {
   "name": "scimesh",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "Skill and MCP server that search scientific papers, walk their citations and read their full text with scimesh",
   "author": {
     "name": "Gabriel Francisco"
