@@ -17,6 +17,7 @@ class Provider(ABC):
     """Base class for paper search providers."""
 
     name: str
+    supports_search: bool = True
     supports_get: bool = False
     supports_citations: bool = False
 
@@ -36,13 +37,17 @@ class Provider(ABC):
         """Headers that authenticate every request, when a key is configured."""
         return {}
 
-    @abstractmethod
     def search(
         self,
         query: Query,
     ) -> AsyncIterator[Paper]:
-        """Execute search and yield papers."""
-        ...
+        """Execute search and yield papers.
+
+        Note:
+            Providers that search override this method. Default implementation
+            raises NotImplementedError, for providers with ``supports_search = False``.
+        """
+        raise NotImplementedError(f"{self.name} does not support search()")
 
     async def get(self, paper_id: str) -> Paper | None:
         """Fetch a specific paper by DOI or provider-specific ID.

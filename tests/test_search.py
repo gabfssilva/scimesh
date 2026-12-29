@@ -1,10 +1,12 @@
 # tests/test_search.py
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import streamish as st
 
 from scimesh.models import Author, Paper
+from scimesh.providers import OpenCitations
 from scimesh.query.combinators import title
 from scimesh.search import collect_search, search
 
@@ -192,3 +194,48 @@ async def test_collect_search_returns_search_result(mock_provider, mock_paper):
     assert len(result.papers) == 1
     assert result.papers[0] == mock_paper
     assert result.total_by_provider["mock"] == 1
+
+
+def _provider(name: str, *papers: Paper) -> MagicMock:
+    provider = MagicMock()
+    provider.name = name
+
+    async def found(query):
+        for paper in papers:
+            yield paper
+
+    provider.search = found
+    provider.__aenter__ = AsyncMock(return_value=provider)
+    provider.__aexit__ = AsyncMock(return_value=None)
+    return provider
+
+
+async def test_search_skips_providers_that_cannot_search(mock_provider, mock_paper):
+    providers = [OpenCitations(), mock_provider]
+
+    result = await collect_search(search(title("test"), providers=providers, on_error="fail"))
+
+    assert result.papers == [mock_paper]
+
+
+async def test_search_refuses_when_no_provider_can_search():
+    with pytest.raises(ValueError, match="opencitations"):
+        await collect_search(search(title("test"), providers=[OpenCitations()]))
+
+
+async def test_search_deduplicates_dois_regardless_of_case():
+    resnet = Paper(
+        title="Deep Residual Learning for Image Recognition",
+        authors=(),
+        year=2016,
+        source="semantic_scholar",
+        doi="10.1109/CVPR.2016.90",
+    )
+    providers = [
+        _provider("semantic_scholar", resnet),
+        _provider("openalex", replace(resnet, source="openalex", doi="10.1109/cvpr.2016.90")),
+    ]
+
+    result = await collect_search(search(title("residual"), providers=providers))
+
+    assert len(result.papers) == 1

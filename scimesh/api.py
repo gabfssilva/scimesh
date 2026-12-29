@@ -33,7 +33,7 @@ from scimesh.providers import create as create_provider
 from scimesh.providers.base import USER_AGENT, Provider
 from scimesh.query.combinators import Query
 from scimesh.ratelimit import RateLimitedTransport
-from scimesh.search import DEFAULT_DEDUPE_WINDOW, OnError, search
+from scimesh.search import DEFAULT_DEDUPE_WINDOW, OnError, dedupe_key, search
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +169,7 @@ class Scimesh:
 
         merged = st.merge(*(from_provider(p) for p in self.providers))
         if self.dedupe:
-            merged = st.distinct_by(_dedupe_key, merged, window=DEFAULT_DEDUPE_WINDOW)
+            merged = st.distinct_by(dedupe_key, merged, window=DEFAULT_DEDUPE_WINDOW)
         return st.take(max_results, merged)
 
     async def pdf(self, paper: str | Paper) -> Path | None:
@@ -325,10 +325,6 @@ class Scimesh:
                 logger.warning("Provider %s failed: %s", provider.name, error)
             case "ignore":
                 logger.debug("Provider %s failed: %s", provider.name, error)
-
-
-def _dedupe_key(paper: Paper) -> str:
-    return paper.doi or f"{paper.title.lower()}:{paper.year}"
 
 
 __all__ = ["Direction", "Fetch", "Scimesh"]

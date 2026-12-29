@@ -1,4 +1,5 @@
 from scimesh.download.base import Downloader, start_downloaders
+from scimesh.download.europepmc import EuropePMCDownloader
 from scimesh.download.host_concurrency import HostSemaphores
 from scimesh.download.openaccess import OpenAccessDownloader
 from scimesh.download.pmlr import PmlrDownloader
@@ -56,7 +57,7 @@ def create_downloaders(
     host_concurrency: str | None = None,
     use_scihub: bool = False,
 ) -> list[Downloader]:
-    """Downloaders to try in order: Open Access, PMLR, Playwright, optionally Sci-Hub."""
+    """Downloaders to try in order: Open Access, Europe PMC, PMLR, Playwright, Sci-Hub if asked."""
     host_limits, default_limit = parse_host_concurrency(host_concurrency)
     host_semaphores = None
     if host_limits or default_limit:
@@ -64,6 +65,7 @@ def create_downloaders(
 
     downloaders: list[Downloader] = [
         OpenAccessDownloader(host_semaphores=host_semaphores),
+        EuropePMCDownloader(host_semaphores=host_semaphores),
         PmlrDownloader(host_semaphores=host_semaphores),
     ]
     if PLAYWRIGHT_AVAILABLE and PlaywrightDownloader is not None:
@@ -76,6 +78,7 @@ def create_downloaders(
 
 __all__ = [
     "Downloader",
+    "EuropePMCDownloader",
     "HostSemaphores",
     "OpenAccessDownloader",
     "PLAYWRIGHT_AVAILABLE",

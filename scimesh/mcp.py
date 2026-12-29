@@ -21,14 +21,25 @@ from scimesh.cache import Cache, key_to_doi, paper_key
 from scimesh.exceptions import SciMeshError
 from scimesh.models import Paper
 
-ProviderName = Literal["arxiv", "openalex", "scopus", "semantic_scholar"]
+ProviderName = Literal[
+    "arxiv",
+    "core",
+    "crossref",
+    "dblp",
+    "europepmc",
+    "openalex",
+    "opencitations",
+    "scopus",
+    "semantic_scholar",
+]
 Count = Annotated[int, Field(ge=1)]
 
 DEFAULT_PAGE_CHARS = 40_000
 
 INSTRUCTIONS = (
-    "Search scientific papers on arXiv, OpenAlex, Scopus and Semantic Scholar, "
-    "walk their citation graph and read their full text. API responses, PDFs "
+    "Search scientific papers on arXiv, CORE, Crossref, dblp, Europe PMC, OpenAlex, "
+    "Scopus and Semantic Scholar, walk their citation graph (OpenCitations too) "
+    "and read their full text. API responses, PDFs "
     "and extracted text are cached locally, so repeating a call is cheap."
 )
 
@@ -117,7 +128,10 @@ def create_server(
         Args:
             query: Scopus-style query.
             providers: Databases to search, queried in parallel and deduplicated.
-                scopus needs SCOPUS_API_KEY; arxiv has no citation counts.
+                scopus needs SCOPUS_API_KEY; arxiv has no citation counts;
+                europepmc covers biomedicine and preprints (bioRxiv, medRxiv);
+                dblp covers computer science, without abstracts; crossref has
+                no abstract search; opencitations cannot search.
             max_results: Maximum number of papers.
             abstracts: Include abstracts. Turn off to list more papers in less space.
         """
@@ -158,7 +172,8 @@ def create_server(
         Args:
             paper_id: DOI or provider-specific id.
             direction: "in" for papers citing it, "out" for papers it cites, "both".
-            providers: Databases to ask. arxiv has no citation graph; scopus only "in".
+            providers: Databases to ask. arxiv, core and dblp have no citation
+                graph; scopus only "in"; crossref only "out".
             max_results: Maximum number of papers.
             abstracts: Include abstracts. Turn off to list more papers in less space.
         """

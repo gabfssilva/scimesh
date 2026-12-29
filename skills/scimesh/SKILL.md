@@ -13,9 +13,10 @@ description: >-
 
 # Researching with scimesh
 
-The scimesh tools search arXiv, OpenAlex, Scopus and Semantic Scholar, follow citations and read
-full text. Their descriptions give the query syntax and the arguments. This skill gives the order
-of work for three depths of research, and the rules for reporting what the sources say.
+The scimesh tools search arXiv, CORE, Crossref, dblp, Europe PMC, OpenAlex, Scopus and Semantic
+Scholar, follow citations (OpenCitations too) and read full text. Their descriptions give the
+query syntax and the arguments. This skill gives the order of work for three depths of research,
+and the rules for reporting what the sources say.
 
 ## Choose the task
 
@@ -61,12 +62,17 @@ These hold at every level.
 | arxiv | yes | none | Preprints. No citation counts of its own: a `CITEDBY` filter uses counts looked up on OpenAlex |
 | semantic_scholar | yes | in and out | API key optional. At most 1000 results per search and 1000 citations per direction |
 | scopus | yes | in only | Needs `SCOPUS_API_KEY` and institutional access. At most 25 citing papers per call |
+| europepmc | yes | in and out | Biomedicine and preprints (bioRxiv, medRxiv and others) |
+| crossref | yes | out only | DOI metadata. Searches titles and authors, never abstracts |
+| dblp | yes | none | Computer science. No abstracts and no citation counts |
+| core | yes | none | Open-access aggregator. 100 requests a day without `CORE_API_KEY` |
+| opencitations | no | in and out | Citation graph only |
 
 - A database that fails makes the whole call fail with its message. Repeat the call without it
   and say which database was left out.
-- `get_citations` is the exception: arxiv, scopus with `out`, and semantic_scholar when its API
-  refuses the request return an empty list instead of failing. An empty list from them does not
-  mean the paper has no citations.
+- `get_citations` is the exception: arxiv, core, dblp, crossref with `in`, scopus with `out`, and
+  semantic_scholar when its API refuses the request return an empty list instead of failing. An
+  empty list from them does not mean the paper has no citations.
 - Paper ids are DOIs. An arXiv paper has the DOI `10.48550/arXiv.<id>`, which every tool takes. A
   bare arXiv id works in `read_paper`, and in `get_paper` only with `providers: ["arxiv"]`. A
   paper without a DOI, such as one in the AISTATS proceedings on PMLR, is read with `title` and

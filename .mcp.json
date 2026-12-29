@@ -8,6 +8,9 @@
         "OPENALEX_API_KEY",
         "SCOPUS_API_KEY",
         "SEMANTIC_SCHOLAR_API_KEY",
+        "CROSSREF_MAILTO",
+        "CORE_API_KEY",
+        "OPENCITATIONS_ACCESS_TOKEN",
         "SCIMESH_HOME"
       ]
     }

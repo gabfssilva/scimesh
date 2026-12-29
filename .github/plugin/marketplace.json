@@ -11,7 +11,7 @@
   "plugins": [
     {
       "name": "scimesh",
-      "description": "Skill and MCP server that search scientific papers on arXiv, OpenAlex, Scopus and Semantic Scholar, walk their citations and read their full text with scimesh.",
+      "description": "Skill and MCP server that search scientific papers on arXiv, CORE, Crossref, dblp, Europe PMC, OpenAlex, Scopus and Semantic Scholar, walk their citations (OpenCitations too) and read their full text with scimesh.",
       "source": "./"
     }
   ]

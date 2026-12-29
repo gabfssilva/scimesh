@@ -7,15 +7,15 @@
 
 A Python library for searching scientific papers across academic databases.
 
-Search arXiv, OpenAlex, Scopus and Semantic Scholar through one API, fetch PDFs and text, and cache every fetch: repeating a search reads from SQLite instead of the network, and no paper is downloaded or extracted twice. Export to BibTeX, RIS, CSV or JSON.
+Search arXiv, CORE, Crossref, dblp, Europe PMC, OpenAlex, Scopus and Semantic Scholar through one API, follow citations (OpenCitations too), fetch PDFs and text, and cache every fetch: repeating a search reads from SQLite instead of the network, and no paper is downloaded or extracted twice. Export to BibTeX, RIS, CSV or JSON.
 
 ## Features
 
-- **Multi-provider search** - arXiv, OpenAlex, Scopus, Semantic Scholar, queried in parallel
+- **Multi-provider search** - arXiv, CORE, Crossref, dblp, Europe PMC, OpenAlex, Scopus, Semantic Scholar, queried in parallel
 - **Scopus-style query syntax** - `TITLE(attention) AND AUTHOR(Vaswani)`
 - **Programmatic query API** - compose queries with Python operators (`&`, `|`, `~`)
 - **One cache** - API responses, PDFs, extracted text and failed downloads in `~/.scimesh`
-- **PDF download** - Open Access via Unpaywall, AISTATS proceedings on PMLR, Sci-Hub opt-in
+- **PDF download** - Open Access via Unpaywall, open-access articles on Europe PMC, AISTATS proceedings on PMLR, Sci-Hub opt-in
 - **Text extraction** - PDFs to markdown, extracted once and reused
 - **Citation graph** - papers citing or cited by a paper
 - **MCP server** - search, citations and paper text as tools for any MCP client
@@ -131,10 +131,13 @@ Search and citations work with no configuration. The rest is read from the serve
 
 | Variable | Enables |
 |---|---|
-| `UNPAYWALL_EMAIL` | PDF downloads from arXiv and Open Access sources, and so the text of those papers. Without it only AISTATS papers on PMLR can be read |
+| `UNPAYWALL_EMAIL` | PDF downloads from arXiv and Open Access sources, and so the text of those papers. Without it only open-access articles on Europe PMC and AISTATS papers on PMLR can be read |
 | `OPENALEX_API_KEY` | A larger daily budget on OpenAlex |
 | `SCOPUS_API_KEY` | The Scopus provider |
 | `SEMANTIC_SCHOLAR_API_KEY` | A higher rate limit on Semantic Scholar |
+| `CROSSREF_MAILTO` | Crossref's polite pool, with higher rate limits |
+| `CORE_API_KEY` | A larger daily budget on CORE |
+| `OPENCITATIONS_ACCESS_TOKEN` | Identifies you to OpenCitations; no higher limit |
 
 The plugin manifests and marketplace files are generated from `apm.yml` with `apm pack --force`.
 
@@ -193,7 +196,7 @@ Double quotes make a phrase, in a field or in plain text: `TITLE("data distribut
 | `CITEDBY = 0` | Exact count | Papers with no citations |
 | `CITATIONS >= 100` | Alias for CITEDBY | Same as `CITEDBY >= 100` |
 
-> **Note**: OpenAlex filters citations natively. Semantic Scholar supports a native minimum only. Other providers filter client-side, which is slower for large result sets.
+> **Note**: OpenAlex and Europe PMC filter citations natively. Semantic Scholar supports a native minimum only. Other providers filter client-side, which is slower for large result sets, except dblp, which ignores citation filters.
 
 **Logical Operators:**
 
@@ -226,6 +229,10 @@ scimesh search "TITLE(BERT) AND CITEDBY >= 100"
 | Scopus | `ALL(term)` | every indexed field, including references |
 | OpenAlex | `fulltext.search:term` | full text where OpenAlex has it |
 | Semantic Scholar | the `query` parameter | title and abstract |
+| Crossref | the free-form `query` parameter | bibliographic metadata, not abstracts |
+| Europe PMC | an unfielded term | every field, including indexed full text |
+| CORE | a term with no field | all metadata; full text needs a key |
+| dblp | not sent | dblp indexes no abstracts or text |
 
 None of them guarantee the text of the PDF. To search text you have extracted yourself, use `scimesh cache search`, which reads the local cache and returns the same results every time.
 
@@ -381,7 +388,7 @@ PMLR assigns no DOIs, so a paper whose DOI yields no PDF, or that has none, is l
 | `--scihub` | Enable the Sci-Hub fallback | false |
 | `--host-concurrency` | `3` or `arxiv.org=2,api.unpaywall.org=3` | - |
 
-Open Access downloads need `UNPAYWALL_EMAIL`.
+Open Access downloads via Unpaywall need `UNPAYWALL_EMAIL`.
 
 > **Disclaimer**: Sci-Hub is off by default. `--scihub` adds it as a last resort when Open Access fails. It may violate copyright law in your jurisdiction. Use at your own discretion and risk.
 
@@ -482,6 +489,11 @@ with Cache() as cache:
 | OpenAlex | `OPENALEX_API_KEY` (optional) | 61M+ papers, largest open database. A key raises the daily budget |
 | Scopus | `SCOPUS_API_KEY` | Requires institutional access |
 | Semantic Scholar | `SEMANTIC_SCHOLAR_API_KEY` (optional) | 200M+ papers, citation graph |
+| Crossref | No (`CROSSREF_MAILTO` optional) | DOI metadata and reference lists; no abstract search |
+| Europe PMC | No | Biomedicine and preprints (bioRxiv, medRxiv and others); open-access PDFs from PMC |
+| CORE | `CORE_API_KEY` (optional) | Open-access aggregator. 100 requests a day without a key |
+| dblp | No | Computer science bibliography; no abstracts |
+| OpenCitations | `OPENCITATIONS_ACCESS_TOKEN` (optional) | Open citation graph; no search |
 
 | Provider | search | get | citations | citation filter |
 |----------|--------|-----|-----------|-----------------|
@@ -489,8 +501,13 @@ with Cache() as cache:
 | OpenAlex | Yes | Yes | Yes (in/out) | Native |
 | Scopus | Yes | Yes | Yes (in only) | Client-side |
 | Semantic Scholar | Yes | Yes | Yes (in/out) | Native (min), client-side (max) |
+| Crossref | Yes | Yes | Yes (out only) | Client-side |
+| Europe PMC | Yes | Yes | Yes (in/out) | Native |
+| CORE | Yes | Yes | No | Client-side* |
+| dblp | Yes | Yes | No | No* |
+| OpenCitations | No | Yes | Yes (in/out) | No |
 
-*arXiv does not report citation counts, so citation filters return nothing there.
+*arXiv has no citation counts of its own, so a citation filter there uses counts looked up on OpenAlex. dblp ignores citation filters. CORE reports 0 for every work, so its citation filters return almost nothing.
 
 ---
 

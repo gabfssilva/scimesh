@@ -133,6 +133,10 @@ def paper_key(paper: Paper) -> str | None:
         ("openalex_id", "openalex:"),
         ("scopus_id", "scopus:"),
         ("semanticScholarId", "s2:"),
+        ("europepmc_id", "europepmc:"),
+        ("core_id", "core:"),
+        ("dblp_key", "dblp:"),
+        ("omid", "omid:"),
     )
     for field, prefix in sources:
         value = paper.extras.get(field)

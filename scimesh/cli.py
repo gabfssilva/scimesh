@@ -82,7 +82,10 @@ def search(
         list[str],
         cyclopts.Parameter(
             name=["--provider", "-p"],
-            help="Providers to search (arxiv, openalex, scopus, semantic_scholar)",
+            help=(
+                "Providers to search (arxiv, core, crossref, dblp, europepmc, openalex, "
+                "scopus, semantic_scholar)"
+            ),
         ),
     ] = ["openalex"],
     output: Annotated[

@@ -16,6 +16,13 @@ OnError = Literal["fail", "ignore", "warn"]
 DEFAULT_DEDUPE_WINDOW = 10_000
 
 
+def dedupe_key(paper: Paper) -> str:
+    """Identity of a paper across providers: its DOI, case-insensitive, else title and year."""
+    if paper.doi:
+        return paper.doi.lower()
+    return f"{paper.title.lower()}:{paper.year}"
+
+
 async def _search_stream(
     query: Query,
     providers: list[Provider],
@@ -38,10 +45,12 @@ async def _search_stream(
             elif on_error == "warn":
                 logger.warning("Provider %s failed: %s", provider.name, e)
 
-    def dedupe_key(paper: Paper) -> str:
-        return paper.doi or f"{paper.title.lower()}:{paper.year}"
+    searchable = [p for p in providers if p.supports_search]
+    if not searchable:
+        names = ", ".join(p.name for p in providers)
+        raise ValueError(f"None of these providers can search: {names}")
 
-    streams = [safe_search(p) for p in providers]
+    streams = [safe_search(p) for p in searchable]
     merged = st.merge(*streams)
 
     if dedupe:
