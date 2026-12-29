@@ -2,14 +2,15 @@
 name: scimesh
 description: >-
   Research scientific literature with the scimesh MCP server at three depths: look up one paper or
-  check one claim, survey a topic, or run a systematic review with a protocol, registered searches,
-  two-stage screening and a PRISMA flow. Use to find, read or cite papers, trace related work,
-  verify a claim against its source, or review the literature on a question. Triggers on paper,
-  artigo, literatura, related work, citations, DOI, arXiv, survey, literature review, systematic
-  review, revisão de literatura, revisão sistemática. Also use for research-worthiness, finding
-  research topics or deciding whether an idea is worth pursuing (temas de pesquisa, vale a pena
-  pesquisar, avaliar uma proposta de pesquisa), and for a reference review, checking the citations
-  and bibliography of an article or draft (revisar referências, validar citações).
+  check one claim, survey a topic, or run a systematic review with a protocol, registered
+  searches, two-stage screening and a PRISMA flow. Use to find, read or cite papers, trace related
+  work, verify a claim against its source, or review the literature on a question. Triggers on
+  paper, artigo, literatura, related work, citations, DOI, arXiv, survey, literature review,
+  systematic review, revisão de literatura, revisão sistemática. Also use for research-worthiness,
+  finding research topics or deciding whether an idea is worth pursuing (temas de pesquisa, vale a
+  pena pesquisar, avaliar uma proposta de pesquisa), and to review an article or draft: its
+  citations and bibliography (revisar referências, validar citações), or its argument, method and
+  statistics (revisar artigo, revisão adversarial, peer review, parecer).
 ---
 
 # Researching with scimesh
@@ -23,9 +24,15 @@ and the rules for reporting what the sources say.
 
 For topic discovery or a decision about pursuing a research idea, start with
 [research-worthiness.md](research-worthiness.md). This mode uses the evidence levels below
-and keeps their approval rules. To check the references of an article and whether they support
-its claims, follow [reference-review.md](reference-review.md). For a literature question alone,
-go straight to the level.
+and keeps their approval rules.
+
+To review an article or a draft, start with [article-review.md](article-review.md). It joins two
+notes that also work alone: [reference-review.md](reference-review.md) checks the citations and
+whether the cited works say what the article claims, and
+[manuscript-review.md](manuscript-review.md) checks the article's own argument, method and
+statistics.
+
+For a literature question alone, go straight to the level.
 
 ## Pick the evidence level
 

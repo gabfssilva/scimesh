@@ -19,7 +19,7 @@ A workflow is a description to translate, not code to run as written.
 | `loop` | Repeat the body until the condition holds, at most `max` times |
 | `combine` | The main session merges the results and writes the files |
 | `ask` | A question for the user |
-| `workflow` | As a step, run another workflow of the same note |
+| `workflow` | As a step, run another workflow of this skill, from the same note or from one it links to |
 
 A body with `does` and no `agent` is done by the main session: tool calls that need no judgment.
 
@@ -92,7 +92,7 @@ and asks about the missing terms.
 - To check a quote, pass 5 to 10 consecutive words of it inside double quotes, which makes them
   an exact phrase. Without the double quotes the words match anywhere in any paper, and
   punctuation is a syntax error. The check passes when the result lists the key of that paper,
-  which is its DOI in lower case.
+  which is its DOI in lower case, or `pmlr:` and its path for a paper on PMLR without a DOI.
 - Approvals stay outside workflows. The main session asks for them before or after a workflow
   runs.
 - Lower `parallel` when the databases start to refuse calls.

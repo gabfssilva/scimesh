@@ -21,10 +21,13 @@ The main session does this part.
    a false half does not hide behind a true one. Copy the sentence as written, with its section
    and the context needed to understand it alone, and say which statement the row is about.
    Include values attributed to other work in tables, captions and footnotes, with the labels of
-   their columns. Leave out what the article says on its own account.
+   their columns. The values that one table takes from one work make a single row, and so does the
+   same statement repeated in several places. Leave out what the article says on its own account.
 4. Find the id of each work and call `read_paper` on it with `max_chars: 300`. The page shows the
    title, which confirms that the text is the right work, and ends with the total number of
-   characters, which the split below needs. Mark the works without full text.
+   characters, which the split below needs. Mark the works without full text. When it is clear that
+   the text is another version than the one the entry names, say so in the rows: a value can differ
+   between versions.
 
 ## Split
 
