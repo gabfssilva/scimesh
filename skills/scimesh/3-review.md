@@ -112,7 +112,7 @@ For each record decide `include`, `exclude` or `unsure`.
 - With two reviewers, the second pass runs with a fresh context (a subagent or another model)
   that receives the protocol and the records, not the first decisions. Record both decisions.
   List the disagreements for whoever the protocol names to resolve them.
-- After the pilot, the rest of the stage can run as the `screen-stage-1` workflow.
+- After the pilot, the rest of the stage can run as the [screen-stage-1](#screen-stage-1) workflow.
 
 ### 6. Screening, stage 2: full text
 
@@ -124,7 +124,7 @@ DOI).
 - Otherwise decide `include` or `exclude`. An exclusion carries exactly one reason: the first
   criterion that fails, in the order of the protocol.
 - Note the section that grounded each decision.
-- The stage can run as the `screen-stage-2` workflow.
+- The stage can run as the [screen-stage-2](#screen-stage-2) workflow.
 
 ### 7. Citation searching
 
@@ -147,7 +147,7 @@ scimesh citations <doi> -d out -p openalex -n 500 -f json -o searches/C01-R012-o
   round adds no included study.
 - When the protocol's cap cuts a list short, the log row says the search is not complete and the
   report lists it as a limitation.
-- The `citation-rounds` workflow describes the rounds.
+- The [citation-rounds](#citation-rounds) workflow describes the rounds.
 
 ### 8. Extraction and check
 
@@ -161,7 +161,7 @@ Create `papers/<id>.md` for each included study and fill the protocol's form.
 
 Then check each extraction in a second pass, with a fresh context when a subagent is available:
 read the source again, compare every value, and record each correction in the Check section of
-the file. The `extract-and-check` workflow describes both passes.
+the file. The [extract-and-check](#extract-and-check) workflow describes both passes.
 
 ### 9. Synthesis and report
 
@@ -191,7 +191,117 @@ A paper outside the included set may appear only as background and is marked as 
 
 ## Workflows
 
-Phases 5 to 8 repeat one task over many records. [workflows.md](workflows.md) describes each of
-them as a workflow, in a notation that does not depend on any harness, and says how to run it
-with a workflow tool, with subagents or in sequence. Each workflow states the size from which it
-is worth using. Below that size, work in the main session.
+Phases 5 to 8 repeat one task over many records. [workflows.md](workflows.md) has the notation,
+how to run it with a workflow tool, with subagents or in sequence, and the rules. Each workflow
+states the size from which it is worth using. Below that size, work in the main session.
+
+The pilot, the protocol and the amendments stay outside the workflows.
+
+### screen-stage-1
+
+Phase 5, after the pilot. Worth using with more than 25 records.
+
+```
+workflow: screen-stage-1
+input: protocol, batches            # rows of screening.md without a decision, 25 per batch
+steps:
+  - each: batch in batches
+    parallel: 5
+    do:
+      agent: screener
+      gets: criteria of the protocol, batch (id, title, abstract)
+      does: decide include, exclude or unsure; exclude only on a clear failure of a criterion
+      returns: [{ id, decision, reason }]
+  - branch: the protocol asks for two reviewers
+    do:
+      each: batch in batches
+      parallel: 5
+      do:
+        agent: second screener
+        gets: criteria of the protocol, batch (id, title, abstract)
+        does: the same task, without the first decisions
+        returns: [{ id, decision, reason }]
+  - combine:
+      does: write the decisions to screening.md and list the records where the reviewers differ
+  - branch: some records differ
+    do:
+      ask: whoever the protocol names resolves each disagreement
+```
+
+### screen-stage-2
+
+Phase 6. Worth using with more than 5 records.
+
+```
+workflow: screen-stage-2
+input: protocol, records            # rows that passed stage 1
+steps:
+  - each: record in records
+    parallel: 5
+    do:
+      agent: assessor
+      gets: criteria of the protocol, record (id, title, year)
+      does: read_paper, then decide on the full text
+      returns: { id, decision: include | exclude | not retrieved, reason, location }
+  - combine:
+      does: write the decisions to screening.md and list the records not retrieved
+  - branch: some records were not retrieved
+    do:
+      ask: can the user supply these PDFs?
+```
+
+### citation-rounds
+
+Phase 7.
+
+```
+workflow: citation-rounds
+input: protocol, studies            # included studies whose citations were not searched yet
+steps:
+  - loop:
+      max: the rounds of the protocol
+      until: a round includes no new study
+      do:
+        - each: study in studies
+          does: get_citations in the protocol's directions; save the result; log it
+        - combine:
+            does: give new ids to the records that are not in screening.md
+        - workflow: screen-stage-1, on the new records
+        - workflow: screen-stage-2, on the records that passed
+        - combine:
+            does: studies becomes the studies included in this round
+```
+
+### extract-and-check
+
+Phase 8. Worth using with more than 5 studies.
+
+```
+workflow: extract-and-check
+input: protocol, studies            # included studies
+steps:
+  - each: study in studies
+    parallel: 5
+    do:
+      pipe:
+        - agent: extractor
+          gets: extraction form of the protocol, study.id
+          does: read_paper and fill the form, with a location for every value
+          returns: { id, fields: [{ field, value, location }] }
+        - loop:
+            max: 2
+            until: the checker returns no mismatch
+            do:
+              - agent: checker
+                gets: study.id, the extracted fields
+                does: read_paper again and compare every value with the source
+                returns: { id, mismatches: [{ field, extracted, source, location }] }
+              - branch: there are mismatches
+                do:
+                  agent: fixer
+                  gets: study.id, the mismatches
+                  does: correct only the flagged values, from the source
+                  returns: { id, fields: [{ field, value, location }] }
+  - combine:
+      does: write papers/<id>.md with the fields and the corrections; list any mismatch left
+```

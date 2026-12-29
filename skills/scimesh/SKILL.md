@@ -8,7 +8,8 @@ description: >-
   artigo, literatura, related work, citations, DOI, arXiv, survey, literature review, systematic
   review, revisão de literatura, revisão sistemática. Also use for research-worthiness, finding
   research topics or deciding whether an idea is worth pursuing (temas de pesquisa, vale a pena
-  pesquisar, avaliar uma proposta de pesquisa).
+  pesquisar, avaliar uma proposta de pesquisa), and for a reference review, checking the citations
+  and bibliography of an article or draft (revisar referências, validar citações).
 ---
 
 # Researching with scimesh
@@ -22,7 +23,9 @@ and the rules for reporting what the sources say.
 
 For topic discovery or a decision about pursuing a research idea, start with
 [research-worthiness.md](research-worthiness.md). This mode uses the evidence levels below
-and keeps their approval rules. For a literature question alone, go straight to the level.
+and keeps their approval rules. To check the references of an article and whether they support
+its claims, follow [reference-review.md](reference-review.md). For a literature question alone,
+go straight to the level.
 
 ## Pick the evidence level
 
@@ -38,8 +41,9 @@ and keeps their approval rules. For a literature question alone, go straight to 
   after its budget, or when the user asks how many papers exist or whether anything was missed.
 - Level 3 starts only after the user agrees to it. It takes many calls and asks for approvals.
 
-Levels 2 and 3 have steps that repeat one task over many papers. [workflows.md](workflows.md)
-describes them for subagents and workflow tools. Read it only when a level's file points to it.
+Steps that repeat one task over many papers or reviewers are defined as workflows in the note that
+uses them. [workflows.md](workflows.md) has their notation, the rules, and how to run them with or
+without subagents. Read it only when a note points to it.
 
 ## Rules of evidence
 

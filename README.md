@@ -113,7 +113,7 @@ Clients with another config format take the same command, arguments and environm
 
 ### Plugin
 
-The repository is also a plugin: the MCP server plus a skill that tells the agent how to research with it. The skill works at three depths (look up one paper or check one claim, survey a topic, run a systematic review with a protocol and a PRISMA flow) and can also assess whether a research idea is worth pursuing.
+The repository is also a plugin: the MCP server plus a skill that tells the agent how to research with it. The skill works at three depths (look up one paper or check one claim, survey a topic, run a systematic review with a protocol and a PRISMA flow) and can also assess whether a research idea is worth pursuing or review the references of an article, checking that each cited work exists and says what the article claims.
 
 The server starts through `uvx`, so the plugin needs [uv](https://docs.astral.sh/uv/) on the `PATH`. Nothing else is installed beforehand.
 

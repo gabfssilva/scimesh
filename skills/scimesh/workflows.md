@@ -1,10 +1,11 @@
 # Workflows
 
-Literature reviews distribute papers among readers. Research-worthiness distributes the same
-question among reviewers. The notation is independent of the harness. Translate each workflow to
-what the harness offers: a workflow tool that orchestrates agents, plain subagents, or neither.
+How to read and run the workflows of this skill. Each note defines its own, for the steps that
+repeat one task over many papers or many reviewers. The notation is independent of the harness.
+Translate each workflow to what the harness offers: a workflow tool that orchestrates agents,
+plain subagents, or neither.
 
-A workflow here is a description to translate, not code to run as written.
+A workflow is a description to translate, not code to run as written.
 
 ## Notation
 
@@ -18,7 +19,7 @@ A workflow here is a description to translate, not code to run as written.
 | `loop` | Repeat the body until the condition holds, at most `max` times |
 | `combine` | The main session merges the results and writes the files |
 | `ask` | A question for the user |
-| `workflow` | As a step, run another workflow of this file |
+| `workflow` | As a step, run another workflow of the same note |
 
 A body with `does` and no `agent` is done by the main session: tool calls that need no judgment.
 
@@ -35,6 +36,48 @@ A body with `does` and no `agent` is done by the main session: tool calls that n
 | `ask` | The workflow ends there, and the main session asks | The main session asks | The same |
 | `workflow` | Run that workflow at that point: inside the same script when the steps around it are in the script, as a run of its own when they belong to the main session | The main session runs that workflow's steps at that point | The same |
 
+## Example
+
+A generic workflow, only to show the notation: translate documents, with a review of each
+translation.
+
+```
+workflow: translate-documents
+input: documents, glossary
+steps:
+  - each: document in documents
+    parallel: 3
+    do:
+      pipe:
+        - agent: translator
+          gets: document, glossary
+          does: translate the document with the terms of the glossary
+          returns: { id, translation, missing_terms }
+        - loop:
+            max: 2
+            until: the reviewer returns no errors
+            do:
+              - agent: reviewer
+                gets: document, translation, glossary
+                does: compare the translation with the original
+                returns: { id, errors: [{ passage, problem }] }
+              - branch: there are errors
+                do:
+                  agent: fixer
+                  gets: document, translation, errors
+                  does: correct only the flagged passages
+                  returns: { id, translation }
+  - combine:
+      does: write one file per translation and list the errors left
+  - branch: some terms are missing from the glossary
+    do:
+      ask: how should these terms be translated?
+```
+
+With subagents only, the main session starts up to 3 translators at a time. For each translation
+it runs a reviewer and, when there are errors, a fixer, at most twice. Then it writes the files
+and asks about the missing terms.
+
 ## Rules
 
 - One writer per file. Agents return rows, and only the main session writes them.
@@ -50,195 +93,7 @@ A body with `does` and no `agent` is done by the main session: tool calls that n
   an exact phrase. Without the double quotes the words match anywhere in any paper, and
   punctuation is a syntax error. The check passes when the result lists the key of that paper,
   which is its DOI in lower case.
-- Approvals stay outside workflows. The pilot, the protocol and the amendments are handled by
-  the main session before or after a workflow runs.
+- Approvals stay outside workflows. The main session asks for them before or after a workflow
+  runs.
 - Lower `parallel` when the databases start to refuse calls.
-- A small job needs no workflow. Each workflow below says when it is worth using.
-
-## research-worthiness
-
-Use for [research-worthiness](research-worthiness.md). The main session prepares a neutral
-brief with the original interest, candidate questions, constraints and verified evidence on
-both sides. Keep the sources and their limitations visible throughout.
-
-- **Meta-harness.** Use multiple distinct models when the environment can route work to them.
-  Honor the user's model list and settings. Otherwise choose available state-of-the-art
-  reasoning models at run time, preferably from different families. Identify the selection
-  before starting. If a requested model is unavailable, report it and ask before substituting.
-- **One model with subagents.** Give each role a fresh context. Distinguish separate
-  contexts from independent models.
-- **One context.** Work through the roles in sequence. Delay scoring until the final pass.
-  Disclose that the assessment could not be blinded.
-
-Run the four stages below. With multiple models, distribute the roles and rotate them for
-critique. A model assigned to defend a proposal should have a chance to challenge it too.
-Give the final judges the same revised brief in fresh contexts, without earlier scores,
-recommendations, participant identities or the main session's preferred outcome.
-
-```
-workflow: research-worthiness
-input: brief, evidence, rubric, reviewers
-steps:
-  - each: role in [advocate, alternative, methodologist]
-    parallel: 3
-    do:
-      agent: explorer
-      gets: role, brief, evidence
-      does: develop the strongest case, a competing formulation or a testable design
-      returns: { question, contribution, assumptions, test, evidence_ids }
-  - combine:
-      does: assemble the candidate cases without rankings or attributions
-  - each: role in [prior work, rival explanation, feasibility]
-    parallel: 3
-    do:
-      agent: critic
-      gets: role, brief, evidence, candidate cases
-      does: test the case against the strongest objection and suggest a repair
-      returns: { objection, evidence_ids, severity, repair, what_would_change_my_view }
-  - combine:
-      does: verify decisive claims, try the repairs and prepare a revised brief that preserves the original interest
-  - each: reviewer in reviewers
-    parallel: 3
-    do:
-      agent: judge
-      gets: revised brief, verified evidence, rubric
-      does: weigh both sides for every dimension and decide independently
-      returns: { dimensions: [{ name, reasons, score, confidence }], recommendation, reversal_condition }
-  - combine:
-      does: resolve disagreements against evidence and write the worthiness report
-```
-
-The rubric includes the twelve dimensions, scale and decision rules. The final synthesis is
-the main session's judgment. Explain any material disagreement that remains. Record the
-actual models, missing assessments and limits on independence. Do not tally votes or average
-scores. Stop after judgment unless new evidence changes the question.
-
-## read-papers
-
-Level 2, step 5. Worth using with more than 3 papers to read in full.
-
-```
-workflow: read-papers
-input: question, papers
-steps:
-  - each: paper in papers
-    parallel: 5
-    do:
-      agent: reader
-      gets: question, paper.id
-      does: read_paper until the sections that bear on the question are read
-      returns: { id, sections_read, findings: [{ statement, quote, location }], not_covered }
-  - combine:
-      does: check one quote per paper, then write the table and the answer
-```
-
-The reader receives the question, not the answer the survey is leaning towards.
-
-## screen-stage-1
-
-Level 3, phase 5, after the pilot. Worth using with more than 25 records.
-
-```
-workflow: screen-stage-1
-input: protocol, batches            # rows of screening.md without a decision, 25 per batch
-steps:
-  - each: batch in batches
-    parallel: 5
-    do:
-      agent: screener
-      gets: criteria of the protocol, batch (id, title, abstract)
-      does: decide include, exclude or unsure; exclude only on a clear failure of a criterion
-      returns: [{ id, decision, reason }]
-  - branch: the protocol asks for two reviewers
-    do:
-      each: batch in batches
-      parallel: 5
-      do:
-        agent: second screener
-        gets: criteria of the protocol, batch (id, title, abstract)
-        does: the same task, without the first decisions
-        returns: [{ id, decision, reason }]
-  - combine:
-      does: write the decisions to screening.md and list the records where the reviewers differ
-  - branch: some records differ
-    do:
-      ask: whoever the protocol names resolves each disagreement
-```
-
-## screen-stage-2
-
-Level 3, phase 6. Worth using with more than 5 records.
-
-```
-workflow: screen-stage-2
-input: protocol, records            # rows that passed stage 1
-steps:
-  - each: record in records
-    parallel: 5
-    do:
-      agent: assessor
-      gets: criteria of the protocol, record (id, title, year)
-      does: read_paper, then decide on the full text
-      returns: { id, decision: include | exclude | not retrieved, reason, location }
-  - combine:
-      does: write the decisions to screening.md and list the records not retrieved
-  - branch: some records were not retrieved
-    do:
-      ask: can the user supply these PDFs?
-```
-
-## citation-rounds
-
-Level 3, phase 7.
-
-```
-workflow: citation-rounds
-input: protocol, studies            # included studies whose citations were not searched yet
-steps:
-  - loop:
-      max: the rounds of the protocol
-      until: a round includes no new study
-      do:
-        - each: study in studies
-          does: get_citations in the protocol's directions; save the result; log it
-        - combine:
-            does: give new ids to the records that are not in screening.md
-        - workflow: screen-stage-1, on the new records
-        - workflow: screen-stage-2, on the records that passed
-        - combine:
-            does: studies becomes the studies included in this round
-```
-
-## extract-and-check
-
-Level 3, phase 8. Worth using with more than 5 studies.
-
-```
-workflow: extract-and-check
-input: protocol, studies            # included studies
-steps:
-  - each: study in studies
-    parallel: 5
-    do:
-      pipe:
-        - agent: extractor
-          gets: extraction form of the protocol, study.id
-          does: read_paper and fill the form, with a location for every value
-          returns: { id, fields: [{ field, value, location }] }
-        - loop:
-            max: 2
-            until: the checker returns no mismatch
-            do:
-              - agent: checker
-                gets: study.id, the extracted fields
-                does: read_paper again and compare every value with the source
-                returns: { id, mismatches: [{ field, extracted, source, location }] }
-              - branch: there are mismatches
-                do:
-                  agent: fixer
-                  gets: study.id, the mismatches
-                  does: correct only the flagged values, from the source
-                  returns: { id, fields: [{ field, value, location }] }
-  - combine:
-      does: write papers/<id>.md with the fields and the corrections; list any mismatch left
-```
+- A small job needs no workflow. Each workflow says when it is worth using.

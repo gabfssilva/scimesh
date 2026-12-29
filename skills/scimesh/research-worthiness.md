@@ -28,9 +28,9 @@ the version being scored.
    the recommendation and what each outcome would mean. Label illustrative examples and
    distinguish proposed tests from completed ones.
 
-Use the [research-worthiness workflow](workflows.md#research-worthiness) to explore,
-challenge, refine and judge. Supply the framing and evidence above as the brief. Work in the
-conversation unless the user asks for files. An assessment does not launch a study.
+Use the [workflow](#workflow) to explore, challenge, refine and judge. Supply the framing and
+evidence above as the brief. Work in the conversation unless the user asks for files. An
+assessment does not launch a study.
 
 ## Assess the proposal
 
@@ -91,3 +91,64 @@ overlooking a promising idea alongside the cost of pursuing a weak one.
 
 A failed implementation, a narrow scope, disagreement among reviewers or a missing paper
 alone does not settle the value of a topic. Avoid a numerical cutoff or an overall average.
+
+## Workflow
+
+[workflows.md](workflows.md) has the notation, how to run it and the rules. Here the agents
+review the same question instead of splitting papers.
+
+The main session prepares a neutral brief with the original interest, candidate questions,
+constraints and verified evidence on both sides. Keep the sources and their limitations visible
+throughout.
+
+- **Meta-harness.** Use multiple distinct models when the environment can route work to them.
+  Honor the user's model list and settings. Otherwise choose available state-of-the-art
+  reasoning models at run time, preferably from different families. Identify the selection
+  before starting. If a requested model is unavailable, report it and ask before substituting.
+- **One model with subagents.** Give each role a fresh context. Distinguish separate
+  contexts from independent models.
+- **One context.** Work through the roles in sequence. Delay scoring until the final pass.
+  Disclose that the assessment could not be blinded.
+
+Run the four stages below. With multiple models, distribute the roles and rotate them for
+critique. A model assigned to defend a proposal should have a chance to challenge it too.
+Give the final judges the same revised brief in fresh contexts, without earlier scores,
+recommendations, participant identities or the main session's preferred outcome.
+
+```
+workflow: research-worthiness
+input: brief, evidence, rubric, reviewers
+steps:
+  - each: role in [advocate, alternative, methodologist]
+    parallel: 3
+    do:
+      agent: explorer
+      gets: role, brief, evidence
+      does: develop the strongest case, a competing formulation or a testable design
+      returns: { question, contribution, assumptions, test, evidence_ids }
+  - combine:
+      does: assemble the candidate cases without rankings or attributions
+  - each: role in [prior work, rival explanation, feasibility]
+    parallel: 3
+    do:
+      agent: critic
+      gets: role, brief, evidence, candidate cases
+      does: test the case against the strongest objection and suggest a repair
+      returns: { objection, evidence_ids, severity, repair, what_would_change_my_view }
+  - combine:
+      does: verify decisive claims, try the repairs and prepare a revised brief that preserves the original interest
+  - each: reviewer in reviewers
+    parallel: 3
+    do:
+      agent: judge
+      gets: revised brief, verified evidence, rubric
+      does: weigh both sides for every dimension and decide independently
+      returns: { dimensions: [{ name, reasons, score, confidence }], recommendation, reversal_condition }
+  - combine:
+      does: resolve disagreements against evidence and write the worthiness report
+```
+
+The rubric includes the twelve dimensions, scale and decision rules. The final synthesis is
+the main session's judgment. Explain any material disagreement that remains. Record the
+actual models, missing assessments and limits on independence. Do not tally votes or average
+scores. Stop after judgment unless new evidence changes the question.

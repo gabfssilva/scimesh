@@ -15,8 +15,8 @@ does not claim to have found everything. When completeness matters, use level 3.
    gives what followed. A paper reached from several seeds is a candidate.
 5. Read every paper the answer relies on with `read_paper`, following the offset note until the
    needed section is read. With more than 3 papers to read and subagents available, use the
-   `read-papers` workflow in [workflows.md](workflows.md): one reader per paper returns its
-   findings with quotes, and the full texts stay out of the main context.
+   [read-papers workflow](#workflow): one reader per paper returns its findings with quotes, and
+   the full texts stay out of the main context.
 6. Use `search_cached_text` to find a term or a number across the papers already read.
 
 Keep a list of the queries and citation walks as they are run. The report needs it.
@@ -35,3 +35,26 @@ Keep a list of the queries and citation walks as they are run. The report needs 
    paper says about the question.
 3. Coverage: the queries run, the databases used, what the survey did not look at, and whether
    the papers were read by reader agents.
+
+## Workflow
+
+[workflows.md](workflows.md) has the notation, how to run it and the rules.
+
+For step 5. Worth using with more than 3 papers to read in full.
+
+```
+workflow: read-papers
+input: question, papers
+steps:
+  - each: paper in papers
+    parallel: 5
+    do:
+      agent: reader
+      gets: question, paper.id
+      does: read_paper until the sections that bear on the question are read
+      returns: { id, sections_read, findings: [{ statement, quote, location }], not_covered }
+  - combine:
+      does: check one quote per paper, then write the table and the answer
+```
+
+The reader receives the question, not the answer the survey is leaning towards.
