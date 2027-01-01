@@ -37,7 +37,9 @@ classifiers = [
 dependencies = [
     "cyclopts>=4.5.1",
     "httpx>=0.28.1",
-    "pymupdf4llm>=0.2.9",
+    # 2.0 is an empty package with no dependencies, so resolvers fall back to it
+    # where the versions that carry the code cannot be installed (Python 3.15).
+    "pymupdf4llm>=0.2.9,!=2.0",
     "streamish>=0.1.3",
 ]
 

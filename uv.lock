@@ -1224,7 +1224,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0" },
     { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.49.0" },
-    { name = "pymupdf4llm", specifier = ">=0.2.9" },
+    { name = "pymupdf4llm", specifier = ">=0.2.9,!=2.0" },
     { name = "streamish", specifier = ">=0.1.3" },
 ]
 provides-extras = ["browser", "mcp"]
